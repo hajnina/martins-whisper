@@ -339,8 +339,9 @@ if present id onb_fix_accessibility_guide exact; then
     tap_by id onb_fix_accessibility_guide exact
     wait_for text "Open Accessibility" contains 20 accessibility-guide
     shot 02d-accessibility-guide "Accessibility guide sheet" "numbered steps + Open Accessibility"
-    tap_by text "Open Accessibility" contains
-    wait_for text "Accessibility" contains 20 accessibility-settings
+    # Step 3 of the guide also reads "Open Accessibility settings."; the button is the clickable node.
+    tap_by text "Open Accessibility" contains clickable
+    wait_gone text "Turn on text insertion" exact 20 accessibility-settings
     scroll_to text "Martins Whisper" contains 10
     tap_by text "Martins Whisper" contains
     wait_for class android.widget.Switch exact 15 accessibility-detail
