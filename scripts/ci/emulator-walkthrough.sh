@@ -340,7 +340,7 @@ if present id onb_fix_accessibility_guide exact; then
     wait_for text "Open Accessibility" contains 20 accessibility-guide
     shot 02d-accessibility-guide "Accessibility guide sheet" "numbered steps + Open Accessibility"
     # Step 3 of the guide also reads "Open Accessibility settings."; the button is the clickable node.
-    tap_by text "Open Accessibility" contains clickable
+    tap_by text "Open Accessibility" exact
     wait_gone text "Turn on text insertion" exact 20 accessibility-settings
     scroll_to text "Martins Whisper" contains 10
     tap_by text "Martins Whisper" contains
