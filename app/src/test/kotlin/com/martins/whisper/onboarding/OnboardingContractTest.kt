@@ -71,8 +71,8 @@ class OnboardingContractTest {
     @Test
     fun `flow keeps all colors in the theme`() {
         val candidates = listOf(
-            File("src/main/java/com/martins/whisper/onboarding/OnboardingFlow.kt"),
-            File("app/src/main/java/com/martins/whisper/onboarding/OnboardingFlow.kt"),
+            File("src/main/kotlin/com/martins/whisper/onboarding/OnboardingFlow.kt"),
+            File("app/src/main/kotlin/com/martins/whisper/onboarding/OnboardingFlow.kt"),
         )
         val source = candidates.firstOrNull { it.isFile }
             ?: error("OnboardingFlow.kt not found from ${File(".").absolutePath}")
