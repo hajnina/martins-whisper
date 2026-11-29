@@ -139,4 +139,6 @@
     <string name="onb_try_field">Practice field</string>
     <string name="onb_done_title">You are set</string>
     <string name="onb_done_body">The bubble works in any app. Settings are one tap away on the home screen.</string>
+    <string name="onb_try_idle">Bubble ready. Tap it to talk.</string>
+    <string name="onb_try_inserted">Inserted.</string>
 </resources>

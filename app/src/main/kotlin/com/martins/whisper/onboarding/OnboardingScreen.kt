@@ -26,6 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +39,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.martins.whisper.R
+import com.martins.whisper.accessibility.InsertionPolicy
+import com.martins.whisper.dictation.DictationState
+import com.martins.whisper.dictation.DictationStateHolder
+import com.martins.whisper.ui.home.Outcome
+import com.martins.whisper.ui.home.OutcomeRules
 import com.martins.whisper.ui.MainUiState
 import com.martins.whisper.ui.ModelBrowserState
 import com.martins.whisper.ui.ModelPresentation
@@ -209,16 +217,51 @@ private fun ModelStep(state: MainUiState, models: ModelBrowserState, actions: On
     }
 }
 
+/**
+ * Live practice: while this step is visible the transcript may land in its own field.
+ * [InsertionPolicy.allowOwnPackageForOnboardingTest] is on only while the step is shown and is
+ * cleared when a session ends or the step is left, so it never leaks to real use.
+ */
 @Composable
 private fun TryItStep() {
+    var practice by rememberSaveable { mutableStateOf("") }
+    val dictation by DictationStateHolder.state.collectAsState()
+    DisposableEffect(Unit) {
+        InsertionPolicy.allowOwnPackageForOnboardingTest = true
+        onDispose { InsertionPolicy.allowOwnPackageForOnboardingTest = false }
+    }
+    LaunchedEffect(dictation) {
+        if (dictation is DictationState.Success) {
+            DictationStateHolder.lastTranscript.value?.let { practice = it }
+        }
+        if (dictation is DictationState.Success || dictation is DictationState.NothingHeard ||
+            dictation is DictationState.Error
+        ) {
+            InsertionPolicy.allowOwnPackageForOnboardingTest = false
+        }
+    }
     StepTitle(stringResource(R.string.onb_try_title), stringResource(R.string.onb_try_body))
-    var text by rememberSaveable { mutableStateOf("") }
     OutlinedTextField(
-        value = text,
-        onValueChange = { text = it },
+        value = practice,
+        onValueChange = { practice = it },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.onb_try_field)) },
         minLines = 3,
+    )
+    val outcome = OutcomeRules.from(dictation)
+    val status = when (outcome) {
+        is Outcome.Idle -> stringResource(R.string.onb_try_idle)
+        is Outcome.Busy -> outcome.label.ifEmpty { stringResource(R.string.hero_listening) }
+        is Outcome.Inserted -> stringResource(R.string.onb_try_inserted)
+        is Outcome.Copied -> stringResource(R.string.outcome_copied_title)
+        is Outcome.NothingHeard -> outcome.message
+        is Outcome.Failed -> outcome.message
+    }
+    val problem = outcome is Outcome.Copied || outcome is Outcome.Failed
+    Text(
+        status,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
     )
 }
 

@@ -184,58 +184,64 @@ fun LanguagePickerSheet(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
-    val auto = stringResource(R.string.language_auto)
-    val entries = remember(query, auto) {
-        val all = listOf(SettingsStore.LANGUAGE_AUTO to auto) +
-            WhisperLanguages.all.map { it.code to it.nativeLabel() + " · " + it.englishName }
-        val q = query.trim()
-        if (q.isEmpty()) all else all.filter { it.second.contains(q, ignoreCase = true) || it.first.equals(q, true) }
-    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(modifier = Modifier.padding(horizontal = Spacing.gutter)) {
-            Text(stringResource(R.string.language_title), style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Spacing.md),
-                singleLine = true,
-                label = { Text(stringResource(R.string.language_search)) },
-            )
-            val haptics = LocalHaptics.current
-            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                items(entries, key = { it.first }) { (code, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = Spacing.touchTarget)
-                            .clickable(role = Role.RadioButton) {
-                                haptics.play(HapticEvent.BUTTON)
-                                onSelect(code)
-                            }
-                            .padding(vertical = Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            label,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (code == selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        LanguagePickerContent(selected = selected, onSelect = onSelect)
+    }
+}
+
+/** The searchable list inside the sheet, separate so it can be tested without a window. */
+@Composable
+fun LanguagePickerContent(selected: String, onSelect: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val auto = stringResource(R.string.language_auto)
+    val entries = remember(query, auto) {
+        val all = listOf(SettingsStore.LANGUAGE_AUTO to auto) +
+            WhisperLanguages.all.map { it.code to it.nativeLabel() + " \u00b7 " + it.englishName }
+        val q = query.trim()
+        if (q.isEmpty()) all else all.filter { it.second.contains(q, ignoreCase = true) || it.first.equals(q, true) }
+    }
+    val haptics = LocalHaptics.current
+    Column(modifier = Modifier.padding(horizontal = Spacing.gutter)) {
+        Text(stringResource(R.string.language_title), style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = Spacing.md),
+            singleLine = true,
+            label = { Text(stringResource(R.string.language_search)) },
+        )
+        LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+            items(entries, key = { it.first }) { (code, label) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = Spacing.touchTarget)
+                        .clickable(role = Role.RadioButton) {
+                            haptics.play(HapticEvent.BUTTON)
+                            onSelect(code)
+                        }
+                        .padding(vertical = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (code == selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
