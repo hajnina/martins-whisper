@@ -7,6 +7,7 @@ import com.martins.whisper.core.ModelSpec
 import com.martins.whisper.core.asr.CustomModelCodec
 import com.martins.whisper.core.asr.EngineState
 import com.martins.whisper.core.asr.LanguagePrefs
+import com.martins.whisper.core.asr.WhisperLanguages
 
 class SettingsStore(context: Context) {
 
@@ -20,7 +21,7 @@ class SettingsStore(context: Context) {
     var language: String
         get() {
             val stored = prefs.getString(KEY_LANGUAGE, DEFAULT_LANGUAGE) ?: DEFAULT_LANGUAGE
-            return stored.takeIf { it in SUPPORTED_LANGUAGES } ?: DEFAULT_LANGUAGE
+            return stored.takeIf { isSupportedLanguage(it) } ?: DEFAULT_LANGUAGE
         }
         set(value) = prefs.edit().apply {
             putString(KEY_LANGUAGE, value)
@@ -79,6 +80,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
 
+    /** User-facing haptics switch; read by the shared Haptics instance on every event. */
+    var hapticsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, value).apply()
+
     var bootStart: Boolean
         get() = prefs.getBoolean(KEY_BOOT_START, true)
         set(value) = prefs.edit().putBoolean(KEY_BOOT_START, value).apply()
@@ -95,6 +101,10 @@ class SettingsStore(context: Context) {
 
     fun saveBubblePosition(x: Int, y: Int) {
         prefs.edit().putInt(KEY_BUBBLE_X, x).putInt(KEY_BUBBLE_Y, y).apply()
+    }
+
+    fun resetBubblePosition() {
+        prefs.edit().putInt(KEY_BUBBLE_X, UNSET_POSITION).putInt(KEY_BUBBLE_Y, UNSET_POSITION).apply()
     }
 
     /**
@@ -134,6 +144,7 @@ class SettingsStore(context: Context) {
         const val KEY_IDLE_UNLOAD_SECONDS = "idle_unload_seconds"
         const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         const val KEY_BOOT_START = "boot_start"
+        const val KEY_HAPTICS_ENABLED = "haptics_enabled"
         const val KEY_BUBBLE_X = "bubble_x"
         const val KEY_BUBBLE_Y = "bubble_y"
         const val DEFAULT_MODEL_ID = "base"
@@ -142,7 +153,10 @@ class SettingsStore(context: Context) {
         const val LANGUAGE_ENGLISH = "en"
         const val LANGUAGE_CZECH = "cs"
         const val DEFAULT_LANGUAGE = LANGUAGE_ENGLISH
-        val SUPPORTED_LANGUAGES = setOf(LANGUAGE_AUTO, LANGUAGE_ENGLISH, LANGUAGE_CZECH)
+
+        /** Auto-detect or any language whisper.cpp knows; the same list onboarding and settings show. */
+        fun isSupportedLanguage(code: String): Boolean =
+            code == LANGUAGE_AUTO || WhisperLanguages.byCode(code) != null
         const val UNSET_POSITION = -1
 
         fun parseBackend(raw: String?): ComputeBackend = runCatching {
