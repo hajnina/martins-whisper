@@ -1,5 +1,6 @@
 package com.martins.whisper.service
 
+import com.martins.whisper.accessibility.InsertResult
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.content.ClipboardManager

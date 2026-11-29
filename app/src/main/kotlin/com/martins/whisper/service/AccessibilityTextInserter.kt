@@ -2,7 +2,8 @@ package com.martins.whisper.service
 
 import android.content.Context
 import com.martins.whisper.accessibility.AccessibilityInserter
-import com.martins.whisper.accessibility.InsertResult as AccessibilityInsertResult
+import com.martins.whisper.accessibility.InsertResult
+import com.martins.whisper.accessibility.TextInserter
 
 /**
  * Inserts into the focused field through the accessibility service. When that service is not
@@ -16,10 +17,8 @@ class AccessibilityTextInserter(context: Context) : TextInserter {
     override fun insert(text: String): InsertResult {
         if (text.isEmpty()) return InsertResult.Failed("empty text")
         return when (val result = AccessibilityInserter.insertNow(text)) {
-            AccessibilityInsertResult.Inserted -> InsertResult.Inserted
-            is AccessibilityInsertResult.Copied -> InsertResult.Copied(result.reason)
-            is AccessibilityInsertResult.Failed -> clipboard.insert(text)
-            is AccessibilityInsertResult.Rejected -> InsertResult.Rejected(result.reason)
+            InsertResult.Inserted, is InsertResult.Copied, is InsertResult.Rejected -> result
+            is InsertResult.Failed -> clipboard.insert(text)
         }
     }
 }

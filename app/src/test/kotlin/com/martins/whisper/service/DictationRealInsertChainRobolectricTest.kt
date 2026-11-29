@@ -1,5 +1,6 @@
 package com.martins.whisper.service
 
+import com.martins.whisper.accessibility.TextInserter
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity

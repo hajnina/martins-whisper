@@ -13,8 +13,8 @@ import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.service.DictationService
 import com.martins.whisper.service.DictationState
 import com.martins.whisper.service.EngineFactory
-import com.martins.whisper.service.InsertResult
-import com.martins.whisper.service.TextInserter
+import com.martins.whisper.accessibility.InsertResult
+import com.martins.whisper.accessibility.TextInserter
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

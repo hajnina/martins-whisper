@@ -26,7 +26,8 @@ import com.martins.whisper.MainActivity
 import com.martins.whisper.R
 import com.martins.whisper.accessibility.AccessibilityInserter
 import com.martins.whisper.core.SpeechEnvelope
-import com.martins.whisper.service.AccessibilityTextInserter
+import com.martins.whisper.accessibility.InsertResult
+import com.martins.whisper.accessibility.TextInserter
 import com.martins.whisper.asr.WhisperCppEngine
 import com.martins.whisper.audio.AudioRecordSource
 import com.martins.whisper.audio.AudioSource

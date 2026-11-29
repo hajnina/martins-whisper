@@ -14,8 +14,8 @@ import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.service.DictationService
 import com.martins.whisper.service.DictationState
 import com.martins.whisper.service.EngineFactory
-import com.martins.whisper.service.InsertResult
-import com.martins.whisper.service.TextInserter
+import com.martins.whisper.accessibility.InsertResult
+import com.martins.whisper.accessibility.TextInserter
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

@@ -1,5 +1,6 @@
 package com.martins.whisper.service
 
+import com.martins.whisper.accessibility.InsertResult
 import android.content.ClipboardManager
 import android.content.Context
 import org.junit.Assert.assertEquals

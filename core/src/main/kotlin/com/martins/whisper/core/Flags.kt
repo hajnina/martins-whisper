@@ -16,31 +16,13 @@ object Flags {
     @Volatile
     var onboardingV2: Boolean = false
 
-    /** Lane 2 (LANGUAGES): language prefs + full catalog + script-safe insertion. */
-    @Volatile
-    var languagesV2: Boolean = false
-
-    /** Lane 4 (ENGINES): engine registry + compare flow; Gemma card may be a stub until B4. */
-    @Volatile
-    var gemmaEngine: Boolean = false
-
-    /** Lane 5 (ACCEL): per-backend whisper builds and backend selection/benchmark UI. */
-    @Volatile
-    var accelBackends: Boolean = false
-
     /** Diagnostics view listing every flag and its value (release captain keeps this honest). */
     fun snapshot(): Map<String, Boolean> = linkedMapOf(
         "onboardingV2" to onboardingV2,
-        "languagesV2" to languagesV2,
-        "gemmaEngine" to gemmaEngine,
-        "accelBackends" to accelBackends,
     )
 
     /** Restores every flag to its default-OFF state (tests; never called on the default path). */
     fun reset() {
         onboardingV2 = false
-        languagesV2 = false
-        gemmaEngine = false
-        accelBackends = false
     }
 }
