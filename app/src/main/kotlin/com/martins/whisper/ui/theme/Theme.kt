@@ -58,3 +58,10 @@ object Spacing {
     /** Minimum touch target. */
     val touchTarget = 48.dp
 }
+
+/** Fixed component sizes that are not spacing. */
+object Sizes {
+    val icon = 24.dp
+    val heroIcon = 64.dp
+    val stepIndicator = 8.dp
+}
