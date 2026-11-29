@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.WindowManager
 import com.martins.whisper.overlay.MicBubbleView
 import com.martins.whisper.overlay.OverlayController
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

@@ -1,5 +1,9 @@
 package com.martins.whisper.service
 
+import com.martins.whisper.dictation.DictationStateHolder
+
+import com.martins.whisper.dictation.DictationState
+
 import com.martins.whisper.accessibility.TextInserter
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
@@ -97,7 +101,7 @@ class DictationRealInsertChainRobolectricTest {
 
         await("insertion into the field") { field.text.toString() == "Hello from fake" }
         assertEquals("Hello from fake", field.text.toString())
-        assertTrue(DictationService.state.value is DictationState.Success)
+        assertTrue(DictationStateHolder.state.value is DictationState.Success)
         assertEquals("Hello from fake", clipText())
         assertEquals(1, engine!!.received.size)
     }
@@ -110,9 +114,9 @@ class DictationRealInsertChainRobolectricTest {
         startAndFinishDictation()
 
         await("insert refusal to settle") {
-            DictationService.state.value is DictationState.Error
+            DictationStateHolder.state.value is DictationState.Error
         }
-        val state = DictationService.state.value
+        val state = DictationStateHolder.state.value
         assertTrue(state is DictationState.Error)
         assertEquals("Nothing inserted: own package focused", (state as DictationState.Error).message)
         assertEquals("", field.text.toString())
@@ -125,7 +129,7 @@ class DictationRealInsertChainRobolectricTest {
         val service = controller.get()
 
         ReflectionHelpers.callInstanceMethod<Void>(service, "onPress")
-        await("dictation recording") { DictationService.state.value is DictationState.Recording }
+        await("dictation recording") { DictationStateHolder.state.value is DictationState.Recording }
         ReflectionHelpers.callInstanceMethod<Void>(service, "onRelease")
     }
 
@@ -155,7 +159,7 @@ class DictationRealInsertChainRobolectricTest {
             }
             Thread.sleep(10)
         }
-        throw AssertionError("timed out waiting for $what; state=${DictationService.state.value}")
+        throw AssertionError("timed out waiting for $what; state=${DictationStateHolder.state.value}")
     }
 
     private fun plantField(

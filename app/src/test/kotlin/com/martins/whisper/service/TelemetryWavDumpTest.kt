@@ -1,5 +1,9 @@
 package com.martins.whisper.service
 
+import com.martins.whisper.dictation.DictationStateHolder
+
+import com.martins.whisper.dictation.DictationState
+
 import com.martins.whisper.accessibility.TextInserter
 import com.martins.whisper.accessibility.InsertResult
 import android.Manifest
@@ -184,7 +188,7 @@ class TelemetryWavDumpTest {
         // on the no-speech branch (the device bug: no files after a rejected run).
         val files = app.filesDir
         val result = runSession(frames = 25, holdMs = 500, amplitude = 33)
-        assertEquals(DictationState.Error::class, result::class)
+        assertEquals(DictationState.NothingHeard::class, result::class)
 
         val wavs = debugWavs(files)
         assertEquals("one WAV per session", 1, wavs.size)
@@ -213,8 +217,8 @@ class TelemetryWavDumpTest {
         assertTrue("tap stop must be traced: $events", events.any { it.startsWith("tap-stop") })
         assertTrue("state transitions must be traced: $events", events.any { it.startsWith("state=Loading") })
         val gate = events.indexOfFirst { it.startsWith("gate=no-speech") }
-        val error = events.indexOfFirst { it.startsWith("state=Error") }
-        assertTrue("gate verdict must be traced before Error: $events", gate >= 0 && error > gate)
+        val error = events.indexOfFirst { it.startsWith("state=NothingHeard") }
+        assertTrue("gate verdict must be traced before NothingHeard: $events", gate >= 0 && error > gate)
     }
 
     @Test
@@ -299,7 +303,7 @@ class TelemetryWavDumpTest {
             ShadowSystemClock.advanceBy(holdMs, TimeUnit.MILLISECONDS)
             onRelease(service)
             awaitTerminal()
-            return DictationService.state.value
+            return DictationStateHolder.state.value
         } finally {
             controller.destroy()
         }
@@ -309,12 +313,13 @@ class TelemetryWavDumpTest {
         val deadline = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
-            val state = DictationService.state.value
+            val state = DictationStateHolder.state.value
             // Idle after the release can only be the too-short path; the reset timer is 1.8 s.
-            if (state is DictationState.Success || state is DictationState.Error || state is DictationState.Idle) return
+            if (state is DictationState.Success || state is DictationState.NothingHeard ||
+                state is DictationState.Error || state is DictationState.Idle) return
             Thread.sleep(10)
         }
-        throw AssertionError("timed out; state=${DictationService.state.value}")
+        throw AssertionError("timed out; state=${DictationStateHolder.state.value}")
     }
 
     private fun onPress(service: DictationService) {

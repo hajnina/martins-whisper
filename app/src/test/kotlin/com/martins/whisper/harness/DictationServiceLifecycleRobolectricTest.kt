@@ -1,5 +1,7 @@
 package com.martins.whisper.harness
 
+import com.martins.whisper.dictation.DictationStateHolder
+
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -12,7 +14,7 @@ import com.martins.whisper.core.TranscriptGate
 import com.martins.whisper.core.asr.FakeSpeechEngine
 import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.service.DictationService
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.service.EngineFactory
 import com.martins.whisper.accessibility.InsertResult
 import com.martins.whisper.accessibility.TextInserter
@@ -114,24 +116,24 @@ class DictationServiceLifecycleRobolectricTest {
             invoke(service, "onPress")
             assertTrue("audio capture starts before the engine finishes loading", audio.started)
             assertTrue("loader should be blocked", loaderEntered.await(2, TimeUnit.SECONDS))
-            assertTrue(DictationService.state.value is DictationState.Loading)
+            assertTrue(DictationStateHolder.state.value is DictationState.Loading)
 
             audio.emit(frames = 10, firstSample = 100, step = 100)
             assertTrue(
                 "frames must not wait for the model",
-                DictationService.state.value is DictationState.Loading,
+                DictationStateHolder.state.value is DictationState.Loading,
             )
 
             releaseLoader.countDown()
             await("recording state after the load completes") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
 
             invoke(service, "onRelease")
             await("transcript is inserted") { inserted.size == 1 }
 
             assertEquals(listOf("hello from fake"), inserted.toList())
-            assertTrue(DictationService.state.value is DictationState.Success)
+            assertTrue(DictationStateHolder.state.value is DictationState.Success)
             assertEquals(1, engine.received.size)
             val chunk = engine.received.single().chunk
             assertEquals(10 * ManualAudioSource.FRAME_SAMPLES, chunk.samples.size)
@@ -161,7 +163,7 @@ class DictationServiceLifecycleRobolectricTest {
         try {
             invoke(service, "onPress")
             await("first engine is loaded") {
-                engines.size == 1 && DictationService.state.value is DictationState.Recording
+                engines.size == 1 && DictationStateHolder.state.value is DictationState.Recording
             }
             audio.emit(frames = 10)
             invoke(service, "onRelease")
@@ -171,17 +173,17 @@ class DictationServiceLifecycleRobolectricTest {
             shadowOf(Looper.getMainLooper()).idleFor(301, TimeUnit.SECONDS)
 
             assertTrue("idle watchdog closes the engine", engines[0].closed)
-            assertEquals(DictationState.Idle, DictationService.state.value)
+            assertEquals(DictationState.Idle, DictationStateHolder.state.value)
 
             invoke(service, "onPress")
             await("a new engine is created for the next press") {
-                engines.size == 2 && DictationService.state.value is DictationState.Recording
+                engines.size == 2 && DictationStateHolder.state.value is DictationState.Recording
             }
             audio.emit(frames = 10, firstSample = 200)
             invoke(service, "onRelease")
             await("second transcript is inserted") { inserted.size == 2 }
 
-            assertTrue(DictationService.state.value is DictationState.Success)
+            assertTrue(DictationStateHolder.state.value is DictationState.Success)
             assertEquals(2, engines.size)
             assertFalse(engines[1].closed)
             assertEquals(1, engines[1].received.size)
@@ -216,7 +218,7 @@ class DictationServiceLifecycleRobolectricTest {
 
             invoke(service, "cancelSession")
 
-            assertEquals(DictationState.Idle, DictationService.state.value)
+            assertEquals(DictationState.Idle, DictationStateHolder.state.value)
             releaseLoader.countDown()
             assertTrue(loaderReturned.await(2, TimeUnit.SECONDS))
             shadowOf(Looper.getMainLooper()).idle()
@@ -226,7 +228,7 @@ class DictationServiceLifecycleRobolectricTest {
 
             invoke(service, "onPress")
             await("recording after the cancelled load") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             audio.emit(frames = 10)
             invoke(service, "onRelease")
@@ -234,7 +236,7 @@ class DictationServiceLifecycleRobolectricTest {
 
             assertEquals(1, created)
             assertEquals(1, engine.received.size)
-            assertTrue(DictationService.state.value is DictationState.Success)
+            assertTrue(DictationStateHolder.state.value is DictationState.Success)
         } finally {
             controller.destroy()
         }
@@ -252,7 +254,7 @@ class DictationServiceLifecycleRobolectricTest {
         try {
             invoke(service, "onPress")
             await("base engine is loaded") {
-                engines.size == 1 && DictationService.state.value is DictationState.Recording
+                engines.size == 1 && DictationStateHolder.state.value is DictationState.Recording
             }
             audio.emit(frames = 10)
             invoke(service, "onRelease")
@@ -263,7 +265,7 @@ class DictationServiceLifecycleRobolectricTest {
 
             invoke(service, "onPress")
             await("tiny engine is loaded") {
-                engines.size == 2 && DictationService.state.value is DictationState.Recording
+                engines.size == 2 && DictationStateHolder.state.value is DictationState.Recording
             }
             assertTrue("the previous model is closed on switch", engines[0].closed)
             assertFalse(engines[1].closed)
@@ -272,7 +274,7 @@ class DictationServiceLifecycleRobolectricTest {
             invoke(service, "onRelease")
             await("tiny transcript is inserted") { inserted.size == 2 }
 
-            assertTrue(DictationService.state.value is DictationState.Success)
+            assertTrue(DictationStateHolder.state.value is DictationState.Success)
             assertEquals(2, engines.size)
             assertEquals(1, engines[0].received.size)
             assertEquals(1, engines[1].received.size)
@@ -290,7 +292,7 @@ class DictationServiceLifecycleRobolectricTest {
 
             invoke(service, "onPress")
             await("recording starts") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             assertTrue(audio.started)
             assertFalse(audio.stopped)
@@ -317,14 +319,14 @@ class DictationServiceLifecycleRobolectricTest {
         try {
             invoke(service, "onPress")
             await("recording starts") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             audio.emit(frames = 1_500, firstSample = 1_000, step = 0)
             shadowOf(Looper.getMainLooper()).idleFor(31, TimeUnit.SECONDS)
             await("long hold is inserted") { inserted.size == 1 }
 
             assertEquals(1, engine.received.size)
-            assertTrue(DictationService.state.value is DictationState.Success)
+            assertTrue(DictationStateHolder.state.value is DictationState.Success)
         } finally {
             controller.destroy()
         }
@@ -339,7 +341,7 @@ class DictationServiceLifecycleRobolectricTest {
         try {
             invoke(service, "onPress")
             await("recording starts") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             assertEquals(1, captures)
             invoke(service, "cancelSession")
@@ -359,15 +361,15 @@ class DictationServiceLifecycleRobolectricTest {
         try {
             invoke(service, "onPress")
             await("recording starts") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             audio.emit(frames = 10, firstSample = 1_000, step = 0)
             invoke(service, "onRelease")
             await("hallucination is rejected") {
-                DictationService.state.value is DictationState.Error
+                DictationStateHolder.state.value is DictationState.NothingHeard
             }
 
-            val state = DictationService.state.value as DictationState.Error
+            val state = DictationStateHolder.state.value as DictationState.NothingHeard
             assertEquals(TranscriptGate.EMPTY_MESSAGE, state.message)
             assertTrue("nothing may be inserted", inserted.isEmpty())
             assertEquals(1, engine.received.size)
@@ -387,16 +389,16 @@ class DictationServiceLifecycleRobolectricTest {
         try {
             invoke(service, "onPress")
             await("recording starts") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             audio.emit(frames = 10, firstSample = 0, step = 0)
             ShadowSystemClock.advanceBy(500, TimeUnit.MILLISECONDS)
             invoke(service, "onRelease")
             await("silent microphone is reported") {
-                DictationService.state.value is DictationState.Error
+                DictationStateHolder.state.value is DictationState.Error
             }
 
-            val state = DictationService.state.value as DictationState.Error
+            val state = DictationStateHolder.state.value as DictationState.Error
             assertEquals(TranscriptGate.SILENT_MIC_MESSAGE, state.message)
             assertTrue("nothing may be inserted", inserted.isEmpty())
             assertTrue("all-zero audio must not reach the engine", engine.received.isEmpty())
@@ -422,7 +424,7 @@ class DictationServiceLifecycleRobolectricTest {
             }
             Thread.sleep(10)
         }
-        throw AssertionError("timed out waiting for $what; state=${DictationService.state.value}")
+        throw AssertionError("timed out waiting for $what; state=${DictationStateHolder.state.value}")
     }
 
     /** Audio source that stores the frame callback so the test emits frames on demand. */

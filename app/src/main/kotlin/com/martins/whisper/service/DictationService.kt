@@ -1,5 +1,8 @@
 package com.martins.whisper.service
 
+import com.martins.whisper.dictation.DictationState
+import com.martins.whisper.dictation.DictationStateHolder
+
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -44,9 +47,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -114,6 +114,12 @@ class DictationService : Service() {
             }
         }
         createNotificationChannel()
+        scope.launch {
+            DictationStateHolder.state.collect { current ->
+                overlay.update(current)
+                updateNotification(current)
+            }
+        }
         publishState(DictationState.Idle)
     }
 
@@ -135,19 +141,19 @@ class DictationService : Service() {
 
     private fun startOverlay() {
         if (overlay.isShowing) {
-            overlay.update(state.value)
+            overlay.update(DictationStateHolder.state.value)
             return
         }
         if (!overlay.show(overlayListener)) {
             notifyOverlayMissing()
         } else {
-            overlay.update(state.value)
+            overlay.update(DictationStateHolder.state.value)
         }
     }
 
     private fun onPress() {
         if (pressed) return
-        if (state.value.isBusy) return
+        if (DictationStateHolder.state.value.isBusy) return
         targetCapture()
         pressed = true
         sessionActive = true
@@ -337,7 +343,7 @@ class DictationService : Service() {
             stateLog("gate=no-speech message=$message")
             writeSidecar("no-speech", message, "", null)
             telemetry?.publishTelemetry(result = "error", error = message)
-            publishState(DictationState.Error(message))
+            publishState(DictationState.NothingHeard(message))
             scheduleReset()
             return
         }
@@ -359,14 +365,20 @@ class DictationService : Service() {
                         stateLog("transcript-rejected reason=${decision.reason}")
                         writeSidecar("reject-transcript", decision.reason, "", "")
                         telemetry?.publishTelemetry(result = "rejected", error = decision.reason)
-                        publishState(DictationState.Error(decision.message))
+                        publishState(
+                            if (decision.message == TranscriptGate.SILENT_MIC_MESSAGE) {
+                                DictationState.Error(decision.message)
+                            } else {
+                                DictationState.NothingHeard(decision.message)
+                            },
+                        )
                         scheduleReset()
                         return@launch
                     }
                     is TranscriptGate.Decision.Speak -> decision.text
                 }
                 telemetry?.textLen = text.length
-                emitTranscript(text)
+                DictationStateHolder.publishTranscript(text)
                 val result = inserterFactory(this@DictationService).insert(text)
                 telemetry?.tInserted = SystemClock.elapsedRealtime()
                 val (message, inserted) = when (result) {
@@ -400,13 +412,6 @@ class DictationService : Service() {
                 fail(t.message ?: "Transcription failed")
             }
         }
-    }
-
-    private fun emitTranscript(text: String) {
-        val intent = Intent(ACTION_TRANSCRIPT)
-            .setPackage(packageName)
-            .putExtra(EXTRA_TRANSCRIPT, text)
-        sendBroadcast(intent)
     }
 
     private fun cancelSession() {
@@ -551,7 +556,7 @@ class DictationService : Service() {
             0
         }
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(state.value), type)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(DictationStateHolder.state.value), type)
         } catch (t: Throwable) {
             updateNotification(
                 DictationState.Error(t.message ?: "Foreground service denied"),
@@ -619,6 +624,7 @@ class DictationService : Service() {
         is DictationState.Recording -> getString(R.string.notification_recording)
         is DictationState.Processing -> getString(R.string.notification_processing)
         is DictationState.Success -> current.message
+        is DictationState.NothingHeard -> current.message
         is DictationState.Error -> current.message
     }
 
@@ -658,9 +664,7 @@ class DictationService : Service() {
             lastLoggedState = key
             stateLog("state=$key ${stateDetail(newState)}")
         }
-        _state.value = newState
-        overlay.update(newState)
-        updateNotification(newState)
+        DictationStateHolder.publish(newState)
     }
 
     private fun stateDetail(state: DictationState): String = when (state) {
@@ -668,6 +672,7 @@ class DictationService : Service() {
         is DictationState.Recording -> "elapsedMs=${state.elapsedMs} speech=${state.speechDetected}"
         is DictationState.Processing -> state.label
         is DictationState.Success -> state.message
+        is DictationState.NothingHeard -> state.message
         is DictationState.Error -> state.message
         DictationState.Idle -> ""
     }
@@ -683,7 +688,7 @@ class DictationService : Service() {
         runCatching { audioSource.release() }
         engineHost.close()
         overlay.hide()
-        _state.value = DictationState.Idle
+        DictationStateHolder.publish(DictationState.Idle)
         scope.cancel()
         super.onDestroy()
     }
@@ -692,8 +697,6 @@ class DictationService : Service() {
         const val ACTION_START = "com.martins.whisper.action.START"
         const val ACTION_STOP = "com.martins.whisper.action.STOP"
         const val ACTION_SETTINGS = "com.martins.whisper.action.SETTINGS"
-        const val ACTION_TRANSCRIPT = "com.martins.whisper.action.TRANSCRIPT"
-        const val EXTRA_TRANSCRIPT = "transcript"
         const val EXTRA_NO_MIC = "no_mic_type"
 
         const val TAG = "MartinsWhisper"
@@ -711,9 +714,6 @@ class DictationService : Service() {
         private const val MAX_HOLD_MS = 30_000L
         private const val STATE_RESET_MS = 1_800L
         private const val SPEECH_RMS_THRESHOLD = 0.015f
-
-        private val _state = MutableStateFlow<DictationState>(DictationState.Idle)
-        val state: StateFlow<DictationState> = _state.asStateFlow()
 
         @Volatile
         var inserterFactory: (Context) -> TextInserter = { AccessibilityTextInserter(it) }

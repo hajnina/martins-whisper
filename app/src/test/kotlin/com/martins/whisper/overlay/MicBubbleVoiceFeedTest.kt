@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import com.martins.whisper.core.voice.VoiceFeatures
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test

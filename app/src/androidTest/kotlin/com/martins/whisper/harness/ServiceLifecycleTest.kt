@@ -1,5 +1,7 @@
 package com.martins.whisper.harness
 
+import com.martins.whisper.dictation.DictationStateHolder
+
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -12,7 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.martins.whisper.MainActivity
 import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.service.DictationService
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,7 +57,7 @@ class ServiceLifecycleTest {
             )
             assertTrue(
                 "service did not publish Idle",
-                waitUntil { DictationService.state.value is DictationState.Idle },
+                waitUntil { DictationStateHolder.state.value is DictationState.Idle },
             )
         }
 
@@ -67,7 +69,7 @@ class ServiceLifecycleTest {
             "service did not stop after ACTION_STOP",
             waitUntil { !isRunning(DictationService::class.java.name) },
         )
-        assertEquals(DictationState.Idle, DictationService.state.value)
+        assertEquals(DictationState.Idle, DictationStateHolder.state.value)
         assertFalse(SettingsStore(target).overlayEnabled)
     }
 

@@ -57,7 +57,8 @@ import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.onboarding.OnboardingFlow
 import com.martins.whisper.onboarding.OnboardingStore
 import com.martins.whisper.service.DictationService
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
+import com.martins.whisper.dictation.DictationStateHolder
 import com.martins.whisper.ui.HomeScreen
 import com.martins.whisper.ui.ModelAction
 import com.martins.whisper.ui.ModelBrowser
@@ -731,11 +732,7 @@ class MainActivity : ComponentActivity() {
         backToHome.isEnabled = false
         setContent {
             var serviceOn by remember { mutableStateOf(settings.overlayEnabled) }
-            var lastTranscript by remember { mutableStateOf<String?>(null) }
-            val dictation by DictationService.state.collectAsState()
-            LaunchedEffect(dictation) {
-                (dictation as? DictationState.Success)?.let { lastTranscript = it.message }
-            }
+            val lastTranscript by DictationStateHolder.lastTranscript.collectAsState()
             HomeScreen(
                 serviceOn = serviceOn,
                 lastTranscript = lastTranscript,
@@ -807,7 +804,7 @@ class MainActivity : ComponentActivity() {
 
     private fun observeService() {
         lifecycleScope.launch {
-            DictationService.state.collect { updateServiceStatus(it) }
+            DictationStateHolder.state.collect { updateServiceStatus(it) }
         }
     }
 
@@ -819,6 +816,7 @@ class MainActivity : ComponentActivity() {
             is DictationState.Recording -> "recording ${state.elapsedMs / 1000}s"
             is DictationState.Processing -> state.label
             is DictationState.Success -> state.message
+            is DictationState.NothingHeard -> state.message
             is DictationState.Error -> state.message
         }
         serviceView.text = getString(R.string.service_state, label)

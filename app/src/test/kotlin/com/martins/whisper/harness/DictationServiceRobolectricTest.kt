@@ -1,5 +1,7 @@
 package com.martins.whisper.harness
 
+import com.martins.whisper.dictation.DictationStateHolder
+
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -11,7 +13,7 @@ import com.martins.whisper.core.Transcript
 import com.martins.whisper.core.asr.FakeSpeechEngine
 import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.service.DictationService
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.service.EngineFactory
 import com.martins.whisper.accessibility.InsertResult
 import com.martins.whisper.accessibility.TextInserter
@@ -89,25 +91,25 @@ class DictationServiceRobolectricTest {
         val service = controller.get()
 
         invoke(service, "onPress")
-        await("recording starts") { audio.started && DictationService.state.value is DictationState.Recording }
+        await("recording starts") { audio.started && DictationStateHolder.state.value is DictationState.Recording }
         assertTrue(engine.received.isEmpty())
 
         invoke(service, "onRelease")
         await("transcript is inserted") { inserted != null }
 
         assertEquals("hello from fake", inserted)
-        assertTrue(DictationService.state.value is DictationState.Success)
+        assertTrue(DictationStateHolder.state.value is DictationState.Success)
         assertEquals(1, engine.received.size)
         assertEquals(FakeAudioSource.FRAMES * FakeAudioSource.FRAME_SAMPLES * 1000L / 16_000, engine.received[0].chunk.endMs)
 
-        val broadcast = shadowOf(app).broadcastIntents.last { it.action == DictationService.ACTION_TRANSCRIPT }
-        assertEquals("hello from fake", broadcast.getStringExtra(DictationService.EXTRA_TRANSCRIPT))
+        assertEquals("hello from fake", DictationStateHolder.lastTranscript.value)
+        assertTrue(shadowOf(app).broadcastIntents.none { it.getStringExtra("transcript") != null })
 
         shadowOf(Looper.getMainLooper()).idleFor(301, TimeUnit.SECONDS)
         assertTrue(engine.closed)
 
         controller.destroy()
-        assertEquals(DictationState.Idle, DictationService.state.value)
+        assertEquals(DictationState.Idle, DictationStateHolder.state.value)
     }
 
     @Test
@@ -117,7 +119,7 @@ class DictationServiceRobolectricTest {
         val service = controller.get()
 
         invoke(service, "onPress")
-        await("recording starts") { DictationService.state.value is DictationState.Recording }
+        await("recording starts") { DictationStateHolder.state.value is DictationState.Recording }
         invoke(service, "onRelease")
         await("transcript is inserted") { inserted != null }
 
@@ -132,7 +134,7 @@ class DictationServiceRobolectricTest {
         val service = controller.get()
 
         invoke(service, "onPress")
-        await("recording starts") { DictationService.state.value is DictationState.Recording }
+        await("recording starts") { DictationStateHolder.state.value is DictationState.Recording }
         invoke(service, "onRelease")
         await("transcript is inserted") { inserted != null }
 
@@ -148,7 +150,7 @@ class DictationServiceRobolectricTest {
             .create()
             .startCommand(0, 0)
         assertNotNull(shadowOf(start.get()).lastForegroundNotification)
-        assertEquals(DictationState.Idle, DictationService.state.value)
+        assertEquals(DictationState.Idle, DictationStateHolder.state.value)
         start.destroy()
 
         val stopIntent = Intent(app, DictationService::class.java)
@@ -176,7 +178,7 @@ class DictationServiceRobolectricTest {
             }
             Thread.sleep(10)
         }
-        throw AssertionError("timed out waiting for $what; state=${DictationService.state.value}")
+        throw AssertionError("timed out waiting for $what; state=${DictationStateHolder.state.value}")
     }
 
     private class FakeAudioSource : AudioSource {

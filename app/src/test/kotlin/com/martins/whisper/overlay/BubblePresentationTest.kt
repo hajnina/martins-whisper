@@ -1,6 +1,6 @@
 package com.martins.whisper.overlay
 
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -87,5 +87,14 @@ class BubblePresentationTest {
         assertEquals(6, visuals.map { it.icon }.toSet().size)
         assertEquals(6, visuals.map { it.contentDescription }.toSet().size)
         assertTrue(visuals.all { it.contentDescription.isNotBlank() })
+    }
+
+    @Test
+    fun `nothing heard is a neutral mic distinct from error`() {
+        val visual = BubblePresentation.of(DictationState.NothingHeard())
+        assertEquals(BubblePresentation.NOTHING_HEARD_ACCENT, visual.accent)
+        assertNotEquals(BubblePresentation.ERROR_ACCENT, visual.accent)
+        assertEquals(BubbleIcon.MIC, visual.icon)
+        assertEquals("Didn't catch that", visual.label)
     }
 }

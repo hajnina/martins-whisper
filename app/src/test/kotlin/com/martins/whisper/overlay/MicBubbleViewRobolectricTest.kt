@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before

@@ -1,5 +1,7 @@
 package com.martins.whisper.harness
 
+import com.martins.whisper.dictation.DictationStateHolder
+
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -13,7 +15,7 @@ import com.martins.whisper.core.TranscriptGate
 import com.martins.whisper.core.asr.FakeSpeechEngine
 import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.service.DictationService
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.service.EngineFactory
 import com.martins.whisper.accessibility.InsertResult
 import com.martins.whisper.accessibility.TextInserter
@@ -99,19 +101,19 @@ class WavReplayRobolectricTest {
                 add("rms_dbfs=${format(WavFixtures.rmsDbfs(audio.samples))}")
                 add("gate=$gate")
                 add("transcript=$transcript")
-                if (outcome.inserted == null) add("reason=${(outcome.state as? DictationState.Error)?.message ?: outcome.state}")
+                if (outcome.inserted == null) add("reason=${reasonOf(outcome.state) ?: outcome.state}")
             },
         )
 
         val expected = expectedWords(wav)
         val inserted = outcome.inserted
         if (inserted == null) {
-            val error = outcome.state as? DictationState.Error
-            assertNotNull("replay failed without a gate verdict: ${outcome.state}", error)
+            val reason = reasonOf(outcome.state)
+            assertNotNull("replay failed without a gate verdict: ${outcome.state}", reason)
             assertTrue(
-                "unexpected failure instead of a gate verdict: ${error!!.message}",
-                error.message == TranscriptGate.EMPTY_MESSAGE ||
-                    error.message == TranscriptGate.SILENT_MIC_MESSAGE,
+                "unexpected failure instead of a gate verdict: $reason",
+                reason!! == TranscriptGate.EMPTY_MESSAGE ||
+                    reason == TranscriptGate.SILENT_MIC_MESSAGE,
             )
         } else {
             assertTrue("inserted text must end in Success, got ${outcome.state}", outcome.state is DictationState.Success)
@@ -133,6 +135,12 @@ class WavReplayRobolectricTest {
         }
     }
 
+    private fun reasonOf(state: DictationState?): String? = when (state) {
+        is DictationState.Error -> state.message
+        is DictationState.NothingHeard -> state.message
+        else -> null
+    }
+
     @Test
     fun syntheticQuietSpeechShowsWhereGateFlips() {
         val levels = listOf(-60.0, -50.0, -45.0, -40.0, -39.0, -38.0, -37.5, -37.0, -36.5, -36.0, -35.0, -30.0, -20.0)
@@ -149,7 +157,7 @@ class WavReplayRobolectricTest {
                 dbfs = db,
                 measuredRmsDbfs = WavFixtures.rmsDbfs(samples),
                 spoken = spoken,
-                reason = if (spoken) null else (outcome.state as? DictationState.Error)?.message,
+                reason = if (spoken) null else reasonOf(outcome.state),
                 transcript = outcome.inserted.orEmpty(),
             )
         }
@@ -220,14 +228,15 @@ class WavReplayRobolectricTest {
         val service = controller.get()
         return try {
             invoke(service, "onPress")
-            await("engine ready and recording") { DictationService.state.value is DictationState.Recording }
+            await("engine ready and recording") { DictationStateHolder.state.value is DictationState.Recording }
             ShadowSystemClock.advanceBy(Duration.ofMillis(HOLD_MS))
             invoke(service, "onRelease")
             await("gate verdict") {
-                DictationService.state.value is DictationState.Success ||
-                    DictationService.state.value is DictationState.Error
+                DictationStateHolder.state.value is DictationState.Success ||
+                    DictationStateHolder.state.value is DictationState.NothingHeard ||
+                    DictationStateHolder.state.value is DictationState.Error
             }
-            Outcome(inserted.get(), DictationService.state.value)
+            Outcome(inserted.get(), DictationStateHolder.state.value)
         } finally {
             controller.destroy()
         }
@@ -250,7 +259,7 @@ class WavReplayRobolectricTest {
             }
             Thread.sleep(10)
         }
-        throw AssertionError("timed out waiting for $what; state=${DictationService.state.value}")
+        throw AssertionError("timed out waiting for $what; state=${DictationStateHolder.state.value}")
     }
 
     private fun locateWav(): File? {

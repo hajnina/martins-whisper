@@ -1,5 +1,7 @@
 package com.martins.whisper.onboarding
 
+import com.martins.whisper.dictation.DictationStateHolder
+
 import android.Manifest
 import android.content.Context
 import android.os.Looper
@@ -29,7 +31,7 @@ import com.martins.whisper.overlay.MicBubbleView
 import com.martins.whisper.overlay.OverlayController
 import com.martins.whisper.service.DictationService
 import com.martins.whisper.service.DictationTelemetry
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.service.EngineFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -71,6 +73,7 @@ class FirstDictationLiveTest {
     @Before
     fun setUp() {
         Flags.onboardingV2 = true
+        DictationStateHolder.reset()
         OnboardingStore(app).reset()
         InsertionPolicy.allowOwnPackageForOnboardingTest = false
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
@@ -156,7 +159,7 @@ class FirstDictationLiveTest {
                 MotionEvent.obtain(1_000, 1_100, MotionEvent.ACTION_UP, 36f, 36f, 0),
             )
             await("recording after the first tap") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             assertEquals(0, engine.received.size)
 
@@ -166,16 +169,13 @@ class FirstDictationLiveTest {
             bubble.dispatchTouchEvent(
                 MotionEvent.obtain(1_000, 1_700, MotionEvent.ACTION_UP, 36f, 36f, 0),
             )
-            await("transcript broadcast") {
-                shadowOf(app).broadcastIntents.any { it.action == DictationService.ACTION_TRANSCRIPT }
-            }
-            val broadcast = shadowOf(app).broadcastIntents
-                .last { it.action == DictationService.ACTION_TRANSCRIPT }
-            assertEquals(
-                "hello whisper",
-                broadcast.getStringExtra(DictationService.EXTRA_TRANSCRIPT),
+            await("transcript published") { DictationStateHolder.lastTranscript.value != null }
+            assertEquals("hello whisper", DictationStateHolder.lastTranscript.value)
+            assertTrue(
+                "dictated text must not leave the app as a broadcast",
+                shadowOf(app).broadcastIntents.none { it.getStringExtra("transcript") != null },
             )
-            await("service success") { DictationService.state.value is DictationState.Success }
+            await("service success") { DictationStateHolder.state.value is DictationState.Success }
 
             rule.waitForIdle()
             rule.onNodeWithText("hello whisper").assertIsDisplayed()
@@ -187,7 +187,7 @@ class FirstDictationLiveTest {
             }
 
             controller.destroy()
-            assertEquals(DictationState.Idle, DictationService.state.value)
+            assertEquals(DictationState.Idle, DictationStateHolder.state.value)
             assertFalse(InsertionPolicy.allowOwnPackageForOnboardingTest)
         }
     }
@@ -316,7 +316,7 @@ class FirstDictationLiveTest {
             Thread.sleep(20)
         }
         throw AssertionError(
-            "timed out waiting for $what; state=${DictationService.state.value}",
+            "timed out waiting for $what; state=${DictationStateHolder.state.value}",
         )
     }
 

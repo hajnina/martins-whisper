@@ -1,5 +1,7 @@
 package com.martins.whisper.harness
 
+import com.martins.whisper.dictation.DictationStateHolder
+
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -15,7 +17,7 @@ import com.martins.whisper.core.asr.FakeSpeechEngine
 import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.overlay.MicBubbleView
 import com.martins.whisper.service.DictationService
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.service.EngineFactory
 import com.martins.whisper.accessibility.InsertResult
 import com.martins.whisper.accessibility.TextInserter
@@ -125,7 +127,7 @@ class TapToDictateReproTest {
             releaseLoad.countDown()
 
             await("recording continues after the model load (tap-to-toggle)") {
-                DictationService.state.value is DictationState.Recording
+                DictationStateHolder.state.value is DictationState.Recording
             }
             await("capture keeps delivering frames after the load (nothing may stop after the probe)") {
                 source.frames.get() >= framesAtLoad + 3
@@ -163,7 +165,7 @@ class TapToDictateReproTest {
             Thread.sleep(10)
         }
         throw AssertionError(
-            "$what; state=${DictationService.state.value} source(started=${source.started.get()}," +
+            "$what; state=${DictationStateHolder.state.value} source(started=${source.started.get()}," +
                 " running=${source.running.get()}, frames=${source.frames.get()}) inserted=${inserted.get()}",
         )
     }

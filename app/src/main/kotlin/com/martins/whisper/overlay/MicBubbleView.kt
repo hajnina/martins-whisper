@@ -16,7 +16,7 @@ import android.view.ViewConfiguration
 import com.martins.whisper.core.voice.OrbDynamics
 import com.martins.whisper.core.voice.OrbMotion
 import com.martins.whisper.core.voice.VoiceFeatures
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.ui.orb.AnimationPolicy
 import kotlin.math.abs
 import kotlin.math.min
@@ -232,7 +232,7 @@ class MicBubbleView(context: Context) : View(context) {
         when (value) {
             is DictationState.Idle -> stopOrb()
             is DictationState.Recording -> startOrb()
-            is DictationState.Success, is DictationState.Error -> {
+            is DictationState.Success, is DictationState.NothingHeard, is DictationState.Error -> {
                 startOrb()
                 val stop = Runnable { stopOrb() }
                 stopOrbAfter = stop
@@ -363,6 +363,10 @@ class MicBubbleView(context: Context) : View(context) {
                 drawEllipsized(canvas, current.label, textX, centerY + dp(4f), maxTextWidth)
             }
             is DictationState.Success -> {
+                labelPaint.textAlign = Paint.Align.LEFT
+                drawEllipsized(canvas, current.message, textX, centerY + dp(4f), maxTextWidth)
+            }
+            is DictationState.NothingHeard -> {
                 labelPaint.textAlign = Paint.Align.LEFT
                 drawEllipsized(canvas, current.message, textX, centerY + dp(4f), maxTextWidth)
             }

@@ -7,7 +7,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import com.martins.whisper.data.SettingsStore
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
 
 class OverlayController(context: Context) {
 

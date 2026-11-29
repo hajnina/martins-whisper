@@ -1,9 +1,6 @@
 package com.martins.whisper.onboarding
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,12 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.martins.whisper.accessibility.InsertionPolicy
 import com.martins.whisper.service.DictationService
-import com.martins.whisper.service.DictationState
+import com.martins.whisper.dictation.DictationState
+import com.martins.whisper.dictation.DictationStateHolder
 import com.martins.whisper.ui.theme.WhisperPillShape
 
 /**
@@ -54,7 +51,7 @@ fun FirstDictationScreen(onNext: () -> Unit, onBack: () -> Unit) {
     var sessionStarted by rememberSaveable { mutableStateOf(false) }
     var guidanceRequested by rememberSaveable { mutableStateOf(false) }
     var overlayGranted by rememberSaveable { mutableStateOf(Settings.canDrawOverlays(context)) }
-    val dictation by DictationService.state.collectAsState()
+    val dictation by DictationStateHolder.state.collectAsState()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -69,24 +66,15 @@ fun FirstDictationScreen(onNext: () -> Unit, onBack: () -> Unit) {
         }
     }
     DisposableEffect(Unit) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receivedContext: Context, intent: Intent) {
-                intent.getStringExtra(DictationService.EXTRA_TRANSCRIPT)?.let { practice = it }
-            }
-        }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(DictationService.ACTION_TRANSCRIPT),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-            InsertionPolicy.allowOwnPackageForOnboardingTest = false
-        }
+        onDispose { InsertionPolicy.allowOwnPackageForOnboardingTest = false }
     }
     LaunchedEffect(dictation) {
-        if (dictation is DictationState.Success || dictation is DictationState.Error) {
+        if (dictation is DictationState.Success) {
+            DictationStateHolder.lastTranscript.value?.let { practice = it }
+        }
+        if (dictation is DictationState.Success || dictation is DictationState.NothingHeard ||
+            dictation is DictationState.Error
+        ) {
             InsertionPolicy.allowOwnPackageForOnboardingTest = false
         }
     }
@@ -101,6 +89,7 @@ fun FirstDictationScreen(onNext: () -> Unit, onBack: () -> Unit) {
         is DictationState.Recording -> "Listening\u2026"
         is DictationState.Processing -> current.label
         is DictationState.Success -> current.message
+        is DictationState.NothingHeard -> current.message
         is DictationState.Error -> current.message
     }
 

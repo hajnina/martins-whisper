@@ -1,4 +1,4 @@
-package com.martins.whisper.service
+package com.martins.whisper.dictation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,12 +19,14 @@ class DictationStateTest {
         assertTrue(DictationState.Recording(1000, 0.2f, true).overlayExpanded)
         assertTrue(DictationState.Processing().overlayExpanded)
         assertTrue(DictationState.Success("ok").overlayExpanded)
+        assertTrue(DictationState.NothingHeard().overlayExpanded)
         assertTrue(DictationState.Error("bad").overlayExpanded)
     }
 
     @Test
     fun `transient result states are not busy`() {
         assertFalse(DictationState.Success("ok").isBusy)
+        assertFalse(DictationState.NothingHeard().isBusy)
         assertFalse(DictationState.Error("bad").isBusy)
         assertTrue(DictationState.Loading().isBusy)
         assertTrue(DictationState.Processing().isBusy)
@@ -36,5 +38,12 @@ class DictationStateTest {
         assertEquals(12_345L, state.elapsedMs)
         assertEquals(0.7f, state.level)
         assertTrue(state.speechDetected)
+    }
+
+    @Test
+    fun `nothing heard is its own state and not an error`() {
+        val state: DictationState = DictationState.NothingHeard()
+        assertEquals("Didn't catch that", (state as DictationState.NothingHeard).message)
+        assertFalse(state is DictationState.Error)
     }
 }
