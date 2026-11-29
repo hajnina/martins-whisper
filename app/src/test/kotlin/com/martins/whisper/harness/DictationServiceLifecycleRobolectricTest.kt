@@ -59,6 +59,9 @@ class DictationServiceLifecycleRobolectricTest {
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
+        // Pin the overlay permission so the result never depends on test order.
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         settings = SettingsStore(app)
         settings.modelId = SettingsStore.DEFAULT_MODEL_ID
@@ -90,6 +93,7 @@ class DictationServiceLifecycleRobolectricTest {
 
     @After
     fun tearDown() {
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 1f)
         EngineFactory.factory = originalFactory
         DictationService.inserterFactory = originalInserterFactory
         DictationService.audioSourceFactory = originalAudioSourceFactory

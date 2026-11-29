@@ -54,6 +54,9 @@ class DictationServiceRobolectricTest {
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
+        // Pin the overlay permission so the result never depends on test order.
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         engine = FakeSpeechEngine(
             backend = "fake-jvm",
@@ -80,6 +83,7 @@ class DictationServiceRobolectricTest {
 
     @After
     fun tearDown() {
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 1f)
         EngineFactory.factory = originalFactory
         DictationService.inserterFactory = originalInserterFactory
         DictationService.audioSourceFactory = originalAudioSourceFactory
