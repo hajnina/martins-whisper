@@ -75,6 +75,8 @@ class TapToDictateReproTest {
         app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         ShadowSettings.setCanDrawOverlays(true)
+        // Reduced motion stops the bubble's frame loop; paused Robolectric would otherwise spin its frames inside idle().
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
         originalEngine = EngineFactory.factory
         originalInserter = DictationService.inserterFactory
         originalAudio = DictationService.audioSourceFactory
@@ -101,6 +103,7 @@ class TapToDictateReproTest {
 
     @After
     fun tearDown() {
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 1f)
         releaseLoad.countDown()
         EngineFactory.factory = originalEngine
         DictationService.inserterFactory = originalInserter

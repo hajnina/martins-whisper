@@ -96,6 +96,7 @@ class FirstDictationLiveTest {
 
     @After
     fun tearDown() {
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 1f)
         EngineFactory.factory = originalEngine
         DictationService.audioSourceFactory = originalAudio
         DictationService.telemetryFactory = originalTelemetry
@@ -107,6 +108,8 @@ class FirstDictationLiveTest {
 
     private fun grantOverlayPermission() {
         ShadowSettings.setCanDrawOverlays(true)
+        // Reduced motion stops the bubble's frame loop; paused Robolectric would otherwise spin its frames inside idle().
+        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
         assertTrue(Settings.canDrawOverlays(app))
     }
 

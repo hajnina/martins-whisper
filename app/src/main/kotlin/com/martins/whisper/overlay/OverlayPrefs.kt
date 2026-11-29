@@ -9,7 +9,7 @@ interface DismissStore {
 }
 
 /**
- * The overlay's own SharedPreferences (not SettingsStore): the dismissed flag and whether a screen-off
+ * The overlay's own accessors over the app preferences file (not via SettingsStore): the dismissed flag and whether a screen-off
  * has been seen since, so a service restart while hidden stays hidden until the lock cycle completes.
  */
 class OverlayPrefs(context: Context) : DismissStore {
@@ -26,8 +26,9 @@ class OverlayPrefs(context: Context) : DismissStore {
         set(value) { prefs.edit().putBoolean(KEY_ARMED, value).apply() }
 
     companion object {
-        const val FILE = "overlay_prefs"
-        private const val KEY_DISMISSED = "dismissed_until_lock"
+        /** Same file as SettingsStore: the app Home reads KEY_DISMISSED ("overlay_hidden") from it. */
+        const val FILE = com.martins.whisper.data.SettingsStore.PREFS_NAME
+        const val KEY_DISMISSED = "overlay_hidden"
         private const val KEY_ARMED = "armed_by_screen_off"
     }
 }

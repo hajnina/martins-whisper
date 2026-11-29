@@ -161,7 +161,9 @@ class OverlayController(
             next is DictationState.Recording -> haptics.play(HapticEvent.RECORD_START)
             previous is DictationState.Recording && (next is DictationState.Processing || next is DictationState.Idle) ->
                 haptics.play(HapticEvent.RECORD_STOP)
-            next is DictationState.Success -> haptics.play(HapticEvent.SUCCESS)
+            // A clipboard fallback is not a confirmed insertion: no success buzz (TODO: distinct state from the service).
+            next is DictationState.Success ->
+                haptics.play(if (next.message.contains("clipboard", ignoreCase = true)) HapticEvent.NOTHING_HEARD else HapticEvent.SUCCESS)
             next is DictationState.NothingHeard -> haptics.play(HapticEvent.NOTHING_HEARD)
             next is DictationState.Error -> haptics.play(HapticEvent.ERROR)
         }
