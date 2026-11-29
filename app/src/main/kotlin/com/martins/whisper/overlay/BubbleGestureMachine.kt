@@ -3,21 +3,20 @@ package com.martins.whisper.overlay
 import kotlin.math.abs
 
 /**
- * Pure touch state machine for the bubble. Tap commits on UP, hold-to-record starts only after the hold
- * timer fires with the finger still down and not moved, and a drag past the slop never starts the mic.
- * Coordinates are raw screen pixels (stable while the window moves).
+ * Pure touch state machine for the bubble. Only a TAP (up within [tapMaxMs], never moved past [slopPx])
+ * presses (idle) or releases (latched: loading/recording). A drag past the slop only moves the bubble: it
+ * never starts the mic and never stops a running recording. Coordinates are raw screen pixels.
  */
 class BubbleGestureMachine(
     private val slopPx: Float,
     private val sink: Sink,
+    private val tapMaxMs: Long = TAP_MAX_MS,
 ) {
 
     interface Sink {
         fun touchDown(rawX: Float, rawY: Float, latched: Boolean) = Unit
         fun press() = Unit
         fun release() = Unit
-        /** The press that was started by a hold is abandoned (touch cancelled, system took the gesture). */
-        fun abandonPress() = Unit
         fun dragStart() = Unit
         fun drag(dx: Float, dy: Float, rawX: Float, rawY: Float) = Unit
         fun dragEnd(vxPxPerS: Float, vyPxPerS: Float) = Unit
@@ -29,18 +28,18 @@ class BubbleGestureMachine(
     private var phase = Phase.Idle
     private var downX = 0f
     private var downY = 0f
+    private var downMs = 0L
     private var latched = false
-    private var holdStarted = false
 
     val isTracking: Boolean get() = phase != Phase.Idle
     val isDragging: Boolean get() = phase == Phase.Dragging
 
-    fun down(rawX: Float, rawY: Float, latched: Boolean) {
+    fun down(rawX: Float, rawY: Float, latched: Boolean, timeMs: Long = 0L) {
         phase = Phase.Down
         downX = rawX
         downY = rawY
+        downMs = timeMs
         this.latched = latched
-        holdStarted = false
         sink.touchDown(rawX, rawY, latched)
     }
 
@@ -55,35 +54,28 @@ class BubbleGestureMachine(
         if (phase == Phase.Dragging) sink.drag(dx, dy, rawX, rawY)
     }
 
-    /** The hold timer fired: still down, never moved, nothing latched. */
-    fun holdElapsed() {
-        if (phase != Phase.Down || latched || holdStarted) return
-        holdStarted = true
-        sink.press()
-    }
-
-    fun up(vxPxPerS: Float, vyPxPerS: Float) {
+    fun up(vxPxPerS: Float, vyPxPerS: Float, timeMs: Long = 0L) {
         when (phase) {
             Phase.Idle -> return
             Phase.Dragging -> sink.dragEnd(vxPxPerS, vyPxPerS)
-            Phase.Down -> if (holdStarted || latched) sink.release() else sink.press()
+            Phase.Down -> if (timeMs - downMs <= tapMaxMs) { if (latched) sink.release() else sink.press() }
         }
         reset()
     }
 
     fun cancel() {
-        when (phase) {
-            Phase.Idle -> return
-            Phase.Dragging -> sink.dragCancel()
-            Phase.Down -> if (holdStarted) sink.abandonPress()
-        }
+        if (phase == Phase.Dragging) sink.dragCancel()
         reset()
     }
 
     private fun reset() {
         phase = Phase.Idle
-        holdStarted = false
         latched = false
+    }
+
+    companion object {
+        /** A still press held longer than this is not a tap and does nothing. */
+        const val TAP_MAX_MS = 600L
     }
 }
 

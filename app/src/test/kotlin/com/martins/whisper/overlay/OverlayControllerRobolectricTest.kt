@@ -123,19 +123,21 @@ class OverlayControllerRobolectricTest {
         assertEquals(listOf(HapticEvent.PRESS, HapticEvent.RECORD_START), haptics.events)
     }
 
-    @Test fun `hold records and release stops`() {
+    @Test fun `a long still press does nothing and a tap while recording stops`() {
         val c = controller()
         c.show(listener)
         val b = c.bubbleForTest()!!
         val (x, y) = centre(c)
         touch(b, MotionEvent.ACTION_DOWN, x, y)
-        idle(OverlayController.HOLD_MS + 20)
-        assertEquals(listOf("press"), calls)
-        touch(b, MotionEvent.ACTION_UP, x, y, 400)
-        assertEquals(listOf("press", "release"), calls)
+        touch(b, MotionEvent.ACTION_UP, x, y, BubbleGestureMachine.TAP_MAX_MS + 200)
+        assertTrue(calls.isEmpty())
+        c.update(DictationState.Recording(0, 0f, false))
+        touch(b, MotionEvent.ACTION_DOWN, x, y)
+        touch(b, MotionEvent.ACTION_UP, x, y, 80)
+        assertEquals(listOf("release"), calls)
     }
 
-    @Test fun `a drag never starts the mic and a drag while recording cancels`() {
+    @Test fun `a drag never starts the mic and a drag while recording keeps recording`() {
         val c = controller()
         c.show(listener)
         val b = c.bubbleForTest()!!
@@ -148,9 +150,20 @@ class OverlayControllerRobolectricTest {
         c.update(DictationState.Recording(0, 0f, false))
         val (x2, y2) = centre(c)
         touch(b, MotionEvent.ACTION_DOWN, x2, y2)
-        touch(b, MotionEvent.ACTION_MOVE, x2 - 60, y2)
+        touch(b, MotionEvent.ACTION_MOVE, x2 - 60, y2 + 40)
+        touch(b, MotionEvent.ACTION_UP, x2 - 60, y2 + 40)
+        assertTrue("recording drag: no release, no cancel", calls.isEmpty())
+    }
+
+    @Test fun `dropping a recording bubble on the X cancels the take and hides`() {
+        val c = controller()
+        c.show(listener)
+        c.update(DictationState.Recording(0, 0f, false))
+        dragIntoTarget(c)
+        assertTrue(calls.isEmpty())
+        touch(c.bubbleForTest()!!, MotionEvent.ACTION_UP, 160f, 386f)
         assertEquals(listOf("cancel"), calls)
-        touch(b, MotionEvent.ACTION_UP, x2 - 60, y2)
+        assertTrue(store.dismissed)
     }
 
     @Test fun `a drag during processing does not cancel`() {

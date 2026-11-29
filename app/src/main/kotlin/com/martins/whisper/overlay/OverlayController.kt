@@ -52,7 +52,7 @@ class OverlayController(
     interface Listener {
         fun onPress()
         fun onRelease()
-        /** A drag began while Loading/Recording: drop the session, never start one. */
+        /** The bubble was dropped on the X while Loading/Recording: drop the session. */
         fun onCancel()
     }
 
@@ -83,7 +83,6 @@ class OverlayController(
     private var state: DictationState = DictationState.Idle
 
     private val machine = BubbleGestureMachine(slopPx(), GestureSink())
-    private val holdRunnable = Runnable { machine.holdElapsed() }
     private val removeTargetRunnable = Runnable { removeTarget() }
 
     val isShowing: Boolean get() = root?.isAttachedToWindow == true || (root != null && params != null)
@@ -213,8 +212,7 @@ class OverlayController(
             MotionEvent.ACTION_DOWN -> {
                 velocity.reset()
                 velocity.add(ev.eventTime, ev.rawX, ev.rawY)
-                machine.down(ev.rawX, ev.rawY, latched())
-                handler.postDelayed(holdRunnable, HOLD_MS)
+                machine.down(ev.rawX, ev.rawY, latched(), ev.eventTime)
             }
             MotionEvent.ACTION_MOVE -> {
                 velocity.add(ev.eventTime, ev.rawX, ev.rawY)
@@ -222,13 +220,11 @@ class OverlayController(
             }
             MotionEvent.ACTION_UP -> {
                 velocity.add(ev.eventTime, ev.rawX, ev.rawY)
-                handler.removeCallbacks(holdRunnable)
                 val (vx, vy) = velocity.velocity()
                 ui.pressed = false
-                machine.up(vx, vy)
+                machine.up(vx, vy, ev.eventTime)
             }
             MotionEvent.ACTION_CANCEL -> {
-                handler.removeCallbacks(holdRunnable)
                 ui.pressed = false
                 machine.cancel()
             }
@@ -259,10 +255,6 @@ class OverlayController(
             if (!ui.hidden) listener?.onRelease()
         }
 
-        override fun abandonPress() {
-            listener?.onCancel()
-        }
-
         override fun dragStart() {
             ui.pressed = false
             if (ui.hidden) restoreUnderFinger()
@@ -281,8 +273,6 @@ class OverlayController(
     private fun beginDrag() {
         val p = params ?: return
         haptics.play(HapticEvent.DRAG_START)
-        // A drag never starts the mic; it drops a recording or loading session but never transcription.
-        if (state is DictationState.Loading || state is DictationState.Recording) listener?.onCancel()
         spring.stop()
         dragStartX = p.x
         dragStartY = p.y
@@ -333,6 +323,8 @@ class OverlayController(
         targetUi.visible = false
         handler.postDelayed(removeTargetRunnable, TARGET_LINGER_MS)
         if (!cancelled && z?.dismissesOnRelease() == true) {
+            // Dropping on the X while listening throws the take away; transcription already running finishes.
+            if (latched()) listener?.onCancel()
             dismiss()
             return
         }
@@ -547,7 +539,6 @@ class OverlayController(
     }
 
     fun hide() {
-        handler.removeCallbacks(holdRunnable)
         handler.removeCallbacksAndMessages(null)
         spring.stop()
         sensors.setDictating(false)
@@ -618,7 +609,6 @@ class OverlayController(
         const val MARGIN_DP = 12f
         const val TARGET_BOX_DP = 120f
         const val TARGET_BOTTOM_DP = 24f
-        const val HOLD_MS = 275L
         const val FLING_PROJECT_S = 0.15f
         const val DISMISS_ANIM_MS = 220L
         const val TARGET_LINGER_MS = 300L

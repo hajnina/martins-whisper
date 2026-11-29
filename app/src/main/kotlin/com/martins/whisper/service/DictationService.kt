@@ -28,6 +28,7 @@ import com.martins.whisper.BuildConfig
 import com.martins.whisper.MainActivity
 import com.martins.whisper.R
 import com.martins.whisper.accessibility.AccessibilityInserter
+import com.martins.whisper.core.voice.MicLevel
 import com.martins.whisper.core.SpeechEnvelope
 import com.martins.whisper.accessibility.InsertResult
 import com.martins.whisper.accessibility.TextInserter
@@ -248,7 +249,7 @@ class DictationService : Service() {
                         return@start
                     }
                     val rms = AudioRecordSource.rms(samples)
-                    currentLevel = max(rms * 4f, currentLevel * 0.7f).coerceIn(0f, 1f)
+                    currentLevel = MicLevel.fromRms(rms)
                     if (rms > SPEECH_RMS_THRESHOLD) speechDetected = true
                     if (engineReady) {
                         mainHandler.post {

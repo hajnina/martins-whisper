@@ -27,7 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidPath
@@ -35,7 +37,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -200,6 +202,33 @@ fun BubbleContent(ui: BubbleUi) {
     val ys = remember { FloatArray(ui.ring.size) }
     val ringPath = remember { Path() }
     val morphPath = remember { Path() }
+    val morphMatrix = remember { android.graphics.Matrix() }
+
+    // Glossy water drop: soft shadow + lit-from-top-left gradient + two-tone rim + highlight, so the bubble
+    // reads on white, black and photos in every state. Brushes are rebuilt only when the colour changes.
+    val density = LocalDensity.current
+    val half = with(density) { 36.dp.toPx() }
+    val rPx = with(density) { BODY_RADIUS.toPx() }
+    val shade = scheme.scrim
+    val bodyBrush = remember(container, rPx) {
+        Brush.radialGradient(
+            0f to lerp(container, Color.White, 0.38f),
+            0.6f to container,
+            1f to lerp(container, shade, 0.3f),
+            center = Offset(half - rPx * 0.35f, half - rPx * 0.45f),
+            radius = rPx * 1.55f,
+        )
+    }
+    val shadowBrush = remember(shade, rPx) {
+        Brush.radialGradient(
+            0.62f to shade.copy(alpha = 0.34f),
+            1f to Color.Transparent,
+            center = Offset(half, half + rPx * 0.1f),
+            radius = rPx * 1.22f,
+        )
+    }
+    val rimOuter = remember(rPx) { Stroke(width = rPx * 0.1f) }
+    val rimInner = remember(rPx) { Stroke(width = rPx * 0.05f) }
 
     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
         Canvas(
@@ -213,27 +242,35 @@ fun BubbleContent(ui: BubbleUi) {
             val r = BODY_RADIUS.toPx()
             val s = scale * pop.value * appear.value
             scale(s, pivot = Offset(cx, cy)) {
+                drawCircle(shadowBrush, r * 1.22f, Offset(cx, cy + r * 0.1f))
                 val p = progress.value
                 val useRing = spec.fluid && p >= 1f && shapes.second == BubbleShape.Circle
-                if (useRing) {
+                val body = if (useRing) {
                     ui.ring.fillPath(xs, ys, cx, cy, r)
                     ringPath.rewind()
                     ringPath.moveTo(xs[0], ys[0])
                     for (i in 1 until xs.size) ringPath.lineTo(xs[i], ys[i])
                     ringPath.close()
-                    drawPath(ringPath, container)
+                    ringPath
                 } else {
                     morphPath.rewind()
                     morph.toPath(p.coerceIn(0f, 1f), morphPath.asAndroidPath())
                     val extra = if (p > 1f) 1f + 0.1f * (p - 1f) else 1f
-                    rotate(if (spec.spins && animate) ui.spinDegrees else 0f, pivot = Offset(cx, cy)) {
-                        translate(cx - r * extra, cy - r * extra) {
-                            scale(2f * r * extra, pivot = Offset.Zero) {
-                                drawPath(morphPath, container)
-                            }
-                        }
-                    }
+                    morphMatrix.setScale(2f * r * extra, 2f * r * extra)
+                    morphMatrix.postTranslate(cx - r * extra, cy - r * extra)
+                    morphPath.asAndroidPath().transform(morphMatrix)
+                    morphPath
                 }
+                rotate(if (!useRing && spec.spins && animate) ui.spinDegrees else 0f, pivot = Offset(cx, cy)) {
+                    drawPath(body, bodyBrush)
+                    drawPath(body, shade.copy(alpha = 0.32f), style = rimOuter)
+                    drawPath(body, Color.White.copy(alpha = 0.7f), style = rimInner)
+                }
+                drawOval(
+                    Color.White.copy(alpha = 0.3f),
+                    Offset(cx - r * 0.58f, cy - r * 0.74f),
+                    Size(r * 0.62f, r * 0.34f),
+                )
                 drawGlyph(glyph, cx, cy, r * 0.9f, content)
             }
         }

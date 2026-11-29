@@ -302,4 +302,20 @@ class FluidRingTest {
         ring.step(0.1f)
         assertTrue(ring.isSleeping)
     }
+
+    @Test
+    fun `a normal hand move sloshes visibly and a violent shake stays capped`() {
+        fun peak(accel: (Float) -> Float): Float {
+            val ring = seeded(); ring.setMotion(0f, 0f, 0f)
+            var t = 0f; var peak = 0f
+            while (t < 3f) { ring.setMotion(accel(t), 0f, 0f); ring.step(1f / 60f); t += 1f / 60f; peak = maxOf(peak, maxAbs(ring)) }
+            return peak
+        }
+        val nudge = peak { if (it < 0.25f) 2f else 0f }
+        val shake = peak { 30f * kotlin.math.sin(2f * PI.toFloat() * 3f * it) }
+        val jolt = peak { if (it < 0.25f) 30f else 0f }
+        assertTrue("nudge $nudge", nudge > 0.04f)
+        assertTrue("shake $shake", shake < 0.3f)
+        assertTrue("jolt $jolt", jolt < 0.3f)
+    }
 }

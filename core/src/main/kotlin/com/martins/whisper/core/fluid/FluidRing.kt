@@ -48,10 +48,11 @@ import kotlin.random.Random
  * - Linear acceleration (raw accelerometer minus its own low-pass, tau [MOTION_TAU_S] 0.5 s, i.e. high-passed
  *   inside) is a smooth body force `-a . (cos, sin)` on the surface: the water bulges on the side opposite
  *   the acceleration. A step in acceleration sloshes, then fades as the high-pass settles; a sharp jolt
- *   (clamped at [MAX_LINEAR] m/s^2) is a bigger slosh.
+ *   (clamped at [MAX_LINEAR] 3 m/s^2, so a shake never goes wild) is a bigger slosh. Gain
+ *   [MOTION_ACCEL_GAIN] 0.5: a normal 2 m/s^2 hand move bulges about 5 % of the radius.
  * - The low-passed part (gravity) is a gentle steady lean toward the downhill side, clamped to
  *   [TILT_GAIN]; it is added to the output only, not to the physics state.
- * - Gyro Z swirls: the surface pattern is advected by 0.3 x the phone rotation (clamped per frame),
+ * - Gyro Z swirls: the surface pattern is advected by 0.8 x the phone rotation (clamped per frame),
  *   opposite to the phone's turn, like water lagging behind a rotating glass.
  * Zero/no motion input = exactly the behaviour without motion. Ignored in reduced-motion.
  *
@@ -225,8 +226,9 @@ class FluidRing(
 
     private fun updateMotion(dt: Float) {
         val a = 1f - exp(-dt / MOTION_TAU_S)
-        lpAx += (rawAx - lpAx) * a
-        lpAy += (rawAy - lpAy) * a
+        // The low-pass trails raw by at most MAX_LINEAR, so a long jolt cannot store a big rebound.
+        lpAx = (lpAx + (rawAx - lpAx) * a).coerceIn(rawAx - MAX_LINEAR, rawAx + MAX_LINEAR)
+        lpAy = (lpAy + (rawAy - lpAy) * a).coerceIn(rawAy - MAX_LINEAR, rawAy + MAX_LINEAR)
         val k = motionSensitivity.coerceIn(0f, 3f)
         val linX = (rawAx - lpAx).coerceIn(-MAX_LINEAR, MAX_LINEAR)
         val linY = (rawAy - lpAy).coerceIn(-MAX_LINEAR, MAX_LINEAR)
@@ -446,12 +448,12 @@ class FluidRing(
         const val CALM_DAMP_FACTOR = 8f
         const val MOTION_TAU_S = 0.5f
         const val MOTION_HOLD_S = 0.3f
-        const val MOTION_ACCEL_GAIN = 0.04f
+        const val MOTION_ACCEL_GAIN = 0.5f
         const val MAX_RAW = 60f
-        const val MAX_LINEAR = 25f
+        const val MAX_LINEAR = 3f
         const val MAX_GYRO = 12f
-        const val TILT_GAIN = 0.04f
-        const val SWIRL_GAIN = 0.3f
+        const val TILT_GAIN = 0.08f
+        const val SWIRL_GAIN = 0.8f
         const val MAX_SHIFT_RAD = 0.05f
         private const val SPAWN_LOG = 64
         private const val TAU = (2.0 * PI).toFloat()
