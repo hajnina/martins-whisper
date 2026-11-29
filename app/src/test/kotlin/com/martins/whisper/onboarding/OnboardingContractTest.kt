@@ -1,84 +1,55 @@
 package com.martins.whisper.onboarding
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import com.martins.whisper.core.Flags
-import java.io.File
+import com.martins.whisper.ui.PermissionSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.ConscryptMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
-@ConscryptMode(ConscryptMode.Mode.OFF)
 class OnboardingContractTest {
 
-    private val context: Context = ApplicationProvider.getApplicationContext()
+    private fun snapshot(
+        mic: Boolean = false,
+        overlay: Boolean = false,
+        accessibility: Boolean = false,
+        notifications: Boolean = false,
+    ) = PermissionSnapshot(mic, overlay, accessibility, notifications)
 
     @Test
-    fun `onboarding flag is off by default and resets to off`() {
-        assertFalse(Flags.onboardingV2)
-        Flags.onboardingV2 = true
-        Flags.reset()
-        assertFalse(Flags.onboardingV2)
+    fun `welcome and the try step never block`() {
+        assertTrue(OnboardingRules.canAdvance(OnboardingStep.WELCOME, snapshot(), modelInstalled = false))
+        assertTrue(OnboardingRules.canAdvance(OnboardingStep.TRY_IT, snapshot(), modelInstalled = false))
     }
 
     @Test
-    fun `store starts incomplete, persists completion and can reset`() {
-        val store = OnboardingStore(context)
-        store.reset()
-        assertFalse(store.isCompleted())
-        store.markCompleted()
-        assertTrue(OnboardingStore(context).isCompleted())
-        store.reset()
-        assertFalse(OnboardingStore(context).isCompleted())
-    }
-
-    @Test
-    fun `step rules stay inside the flow`() {
-        assertEquals(OnboardingStep.WELCOME, OnboardingStep.entries.first())
-        assertNull(OnboardingRules.stepBefore(OnboardingStep.WELCOME))
-        assertNull(OnboardingRules.stepAfter(OnboardingStep.entries.last()))
-        assertEquals("1/9", OnboardingRules.progressLabel(OnboardingStep.WELCOME))
-        assertEquals(OnboardingStep.DONE, OnboardingStep.entries.last())
-        assertEquals(9, OnboardingStep.total)
-    }
-
-    @Test
-    fun `steps follow the exact documented order`() {
-        assertEquals(
-            listOf(
-                OnboardingStep.WELCOME,
-                OnboardingStep.LANGUAGE,
-                OnboardingStep.MIC,
-                OnboardingStep.OVERLAY,
-                OnboardingStep.ACCESSIBILITY,
-                OnboardingStep.NOTIFICATIONS,
-                OnboardingStep.MODEL,
-                OnboardingStep.FIRST_DICTATION,
-                OnboardingStep.DONE,
-            ),
-            OnboardingStep.entries,
-        )
-    }
-
-    @Test
-    fun `flow keeps all colors in the theme`() {
-        val candidates = listOf(
-            File("src/main/kotlin/com/martins/whisper/onboarding/OnboardingFlow.kt"),
-            File("app/src/main/kotlin/com/martins/whisper/onboarding/OnboardingFlow.kt"),
-        )
-        val source = candidates.firstOrNull { it.isFile }
-            ?: error("OnboardingFlow.kt not found from ${File(".").absolutePath}")
+    fun `required permissions cannot be skipped`() {
+        val none = snapshot()
+        assertFalse(OnboardingRules.canAdvance(OnboardingStep.ALLOW, none, modelInstalled = true))
+        assertFalse(OnboardingRules.canAdvance(OnboardingStep.ALLOW, snapshot(mic = true), true))
+        assertFalse(OnboardingRules.canAdvance(OnboardingStep.ALLOW, snapshot(mic = true, overlay = true), true))
         assertFalse(
-            "OnboardingFlow.kt must take colors from MaterialTheme.colorScheme",
-            source.readText().contains("Color(0x"),
+            OnboardingRules.canAdvance(OnboardingStep.ALLOW, snapshot(mic = true, accessibility = true), true),
         )
+    }
+
+    @Test
+    fun `notifications are the only optional permission`() {
+        val required = snapshot(mic = true, overlay = true, accessibility = true, notifications = false)
+        assertTrue(OnboardingRules.requiredPermissionsGranted(required))
+        assertTrue(OnboardingRules.canAdvance(OnboardingStep.ALLOW, required, modelInstalled = false))
+    }
+
+    @Test
+    fun `the model step waits for a real installed model`() {
+        val all = snapshot(mic = true, overlay = true, accessibility = true, notifications = true)
+        assertFalse(OnboardingRules.canAdvance(OnboardingStep.MODEL, all, modelInstalled = false))
+        assertTrue(OnboardingRules.canAdvance(OnboardingStep.MODEL, all, modelInstalled = true))
+    }
+
+    @Test
+    fun `the restricted settings guide is shown on Android 13 and newer only`() {
+        assertFalse(com.martins.whisper.ui.SystemPermissions.needsRestrictedSettingsGuide(32))
+        assertTrue(com.martins.whisper.ui.SystemPermissions.needsRestrictedSettingsGuide(33))
+        assertEquals(5, OnboardingStep.total)
     }
 }

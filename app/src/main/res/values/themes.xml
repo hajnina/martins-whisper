@@ -2,7 +2,7 @@
 <resources>
     <!-- Window/Activity theme: follows system day/night; Compose draws everything inside. -->
     <style name="Theme.MartinsWhisper" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#4A46FF</item>
+        <item name="colorPrimary">@color/brand_primary</item>
         <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

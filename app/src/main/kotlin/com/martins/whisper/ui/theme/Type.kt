@@ -20,8 +20,8 @@ val WhisperTypography = Typography(
     ),
     displaySmall = TextStyle(
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 46.sp,
-        lineHeight = 50.sp,
+        fontSize = 36.sp,
+        lineHeight = 42.sp,
         letterSpacing = (-0.5).sp,
     ),
     headlineMedium = TextStyle(

@@ -35,8 +35,7 @@ class LanguageSettingsTest {
         assertEquals("en", SettingsStore.DEFAULT_LANGUAGE)
         assertEquals("en", settings.language)
         assertEquals("en", settings.effectiveLanguage())
-        assertEquals(setOf("auto", "en", "cs"), SettingsStore.SUPPORTED_LANGUAGES)
-        assertTrue(SettingsStore.LANGUAGE_AUTO in SettingsStore.SUPPORTED_LANGUAGES)
+        assertTrue(SettingsStore.isSupportedLanguage(SettingsStore.LANGUAGE_AUTO))
     }
 
     @Test
@@ -60,11 +59,20 @@ class LanguageSettingsTest {
     fun `an unsupported stored language falls back to English`() {
         app.getSharedPreferences(SettingsStore.PREFS_NAME, Application.MODE_PRIVATE)
             .edit()
-            .putString(SettingsStore.KEY_LANGUAGE, "de")
+            .putString(SettingsStore.KEY_LANGUAGE, "xx")
             .commit()
 
         assertEquals("en", SettingsStore(app).language)
         assertEquals("en", SettingsStore(app).effectiveLanguage())
+    }
+
+    @Test
+    fun `every whisper language can be stored, the same list as onboarding offers`() {
+        val settings = SettingsStore(app)
+        com.martins.whisper.core.asr.WhisperLanguages.all.forEach { language ->
+            settings.language = language.code
+            assertEquals(language.code, SettingsStore(app).language)
+        }
     }
 
     @Test

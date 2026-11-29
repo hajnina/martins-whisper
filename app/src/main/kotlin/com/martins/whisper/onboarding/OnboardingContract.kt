@@ -2,20 +2,22 @@ package com.martins.whisper.onboarding
 
 import android.content.Context
 import com.martins.whisper.data.SettingsStore
+import com.martins.whisper.ui.PermissionSnapshot
 
 /**
- * Lane 3 (UX) onboarding contract. Pure data + persistence so the flow can be tested
- * without Compose and later steps can be appended without touching existing ones.
+ * Onboarding is five beats. Pure data so the rules can be tested without Compose.
+ *
+ * 1. WELCOME: what the app does, pick the language (this also starts the model download).
+ * 2. ALLOW: one checklist for microphone, overlay and accessibility (plus optional notifications).
+ * 3. MODEL: the download that began in the background, with real progress.
+ * 4. TRY_IT: a practice field.
+ * 5. DONE.
  */
 enum class OnboardingStep {
     WELCOME,
-    LANGUAGE,
-    MIC,
-    OVERLAY,
-    ACCESSIBILITY,
-    NOTIFICATIONS,
+    ALLOW,
     MODEL,
-    FIRST_DICTATION,
+    TRY_IT,
     DONE,
     ;
 
@@ -35,6 +37,19 @@ object OnboardingRules {
 
     fun progressLabel(step: OnboardingStep): String =
         "${step.index + 1}/${OnboardingStep.total}"
+
+    /** Required permissions can never be skipped; notifications are the only optional one. */
+    fun requiredPermissionsGranted(snapshot: PermissionSnapshot): Boolean =
+        snapshot.microphone && snapshot.overlay && snapshot.accessibility
+
+    fun canAdvance(step: OnboardingStep, snapshot: PermissionSnapshot, modelInstalled: Boolean): Boolean =
+        when (step) {
+            OnboardingStep.WELCOME -> true
+            OnboardingStep.ALLOW -> requiredPermissionsGranted(snapshot)
+            OnboardingStep.MODEL -> modelInstalled
+            OnboardingStep.TRY_IT -> true
+            OnboardingStep.DONE -> true
+        }
 }
 
 class OnboardingStore(context: Context) {

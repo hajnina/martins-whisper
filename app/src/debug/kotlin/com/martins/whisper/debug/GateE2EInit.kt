@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 import com.martins.whisper.service.DictationService
+import com.martins.whisper.ui.settings.DebugHooks
 
 /**
  * Installs [InjectAudioSource] as the debug capture source. ContentProvider.onCreate runs before
@@ -15,6 +16,7 @@ class GateE2EInit : ContentProvider() {
 
     override fun onCreate(): Boolean {
         DictationService.audioSourceFactory = { InjectAudioSource(it) }
+        DebugHooks.hapticsLab = { onBack -> HapticsLab(onBack) }
         return true
     }
 
