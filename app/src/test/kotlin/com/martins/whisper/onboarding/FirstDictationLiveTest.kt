@@ -7,7 +7,9 @@ import android.content.Context
 import android.os.Looper
 import android.provider.Settings
 import android.view.MotionEvent
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,7 +22,6 @@ import com.martins.whisper.MainActivity
 import com.martins.whisper.accessibility.InsertionPolicy
 import com.martins.whisper.asr.ModelRepositoryProvider
 import com.martins.whisper.audio.AudioSource
-import com.martins.whisper.core.Flags
 import com.martins.whisper.core.SpeechEngine
 import com.martins.whisper.core.Transcript
 import com.martins.whisper.core.asr.FakeSpeechEngine
@@ -50,7 +51,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.shadows.ShadowSettings
 
 /**
- * End-to-end over the onboarding step: the FIRST_DICTATION screen starts the real service, the
+ * End-to-end over the onboarding step: the TRY_IT step starts the real service, the
  * real overlay bubble in the window manager is tapped down/up, the fake engine answers
  * "hello whisper" and the transcript must land in the practice field through the product
  * broadcast while the service reports insert success and the own-package policy never leaks.
@@ -71,7 +72,6 @@ class FirstDictationLiveTest {
 
     @Before
     fun setUp() {
-        Flags.onboardingV2 = true
         DictationStateHolder.reset()
         OnboardingStore(app).reset()
         InsertionPolicy.allowOwnPackageForOnboardingTest = false
@@ -103,7 +103,6 @@ class FirstDictationLiveTest {
         InsertionPolicy.allowOwnPackageForE2E = false
         ModelRepositoryProvider.resetForTests()
         OnboardingStore(app).reset()
-        Flags.reset()
     }
 
     private fun grantOverlayPermission() {
@@ -127,19 +126,14 @@ class FirstDictationLiveTest {
 
     @Test
     fun `bubble tap records the transcript into the practice field and the flag never leaks`() {
-        grantOverlayPermission()
+        allowEverything()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             launchAndThawClock()
-            rule.onNodeWithText("Talk. It types.").assertIsDisplayed()
+            rule.onNodeWithText("Speak, and it types").assertIsDisplayed()
 
-            walkToFirstDictation(scenario, overlayGranted = true)
-            rule.onNodeWithText("Your words land here").assertIsDisplayed()
-            rule.onNodeWithText("Try it now").assertIsDisplayed()
-            assertFalse(InsertionPolicy.allowOwnPackageForOnboardingTest)
-
-            rule.onNodeWithText("Try it now").performClick()
-            rule.waitForIdle()
-            assertTrue(InsertionPolicy.allowOwnPackageForOnboardingTest)
+            walkToTryIt(scenario)
+            rule.onNodeWithText("Practice field").assertIsDisplayed()
+            assertTrue("step allows the own-package insert while visible", InsertionPolicy.allowOwnPackageForOnboardingTest)
 
             val startIntent = shadowOf(app).getNextStartedService()
             assertNotNull("step must start the dictation service", startIntent)
@@ -178,9 +172,12 @@ class FirstDictationLiveTest {
 
             rule.waitForIdle()
             rule.onNodeWithText("hello whisper").assertIsDisplayed()
-            await("status message surfaced") {
-                rule.onAllNodesWithText("Transcript copied to clipboard").fetchSemanticsNodes().isNotEmpty()
+            // Robolectric has no focused editable field, so the service falls back to the
+            // clipboard. The step must say so instead of reporting success.
+            await("copied fallback surfaced as a problem") {
+                rule.onAllNodesWithText("Copied, not inserted").fetchSemanticsNodes().isNotEmpty()
             }
+            rule.onAllNodesWithText("Inserted.").assertCountEquals(0)
             await("own-package flag cleared after success") {
                 !InsertionPolicy.allowOwnPackageForOnboardingTest
             }
@@ -192,64 +189,61 @@ class FirstDictationLiveTest {
     }
 
     @Test
-    fun `stop bubble clears the field and the flag and records the stop intent`() {
-        grantOverlayPermission()
+    fun `leaving the step clears the own-package flag`() {
+        allowEverything()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             launchAndThawClock()
-            walkToFirstDictation(scenario, overlayGranted = true)
+            walkToTryIt(scenario)
+            assertTrue(InsertionPolicy.allowOwnPackageForOnboardingTest)
 
-            rule.onNodeWithText("Try it now").performClick()
-            rule.waitForIdle()
-            rule.onNodeWithText("Stop bubble").performClick()
-            rule.waitForIdle()
-
-            await("flag cleared by stop") { !InsertionPolicy.allowOwnPackageForOnboardingTest }
-            rule.waitForIdle()
-            rule.onNodeWithText("Your words land here").assertIsDisplayed()
-            rule.onNodeWithText("Stop bubble").assertDoesNotExist()
-            assertEquals(
-                DictationService.ACTION_START,
-                shadowOf(app).getNextStartedService()?.action,
-            )
-            assertEquals(
-                DictationService.ACTION_STOP,
-                shadowOf(app).getNextStartedService()?.action,
-            )
+            tap("Back")
+            await("flag cleared by leaving") { !InsertionPolicy.allowOwnPackageForOnboardingTest }
         }
     }
 
     @Test
-    fun `without the overlay permission the step shows guidance instead of starting the service`() {
+    fun `required permissions cannot be skipped`() {
+        // Overlay and accessibility are missing: the allow step offers fixes but no way past.
+        ShadowSettings.setCanDrawOverlays(false)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             launchAndThawClock()
-
-            walkToFirstDictation(scenario, overlayGranted = false)
-            rule.onNode(
-                hasText("Allow overlay", substring = true),
-            ).assertIsDisplayed()
-            rule.onNodeWithText("Your words land here").assertIsDisplayed()
-
-            rule.onNodeWithText("Try it now").performClick()
-            rule.waitForIdle()
+            refreshSnapshot(scenario)
+            tap("Continue")
+            rule.onNodeWithText("Allow three things").assertIsDisplayed()
+            rule.onNodeWithText("Continue").assertIsNotEnabled()
+            rule.onNode(hasText("Skip", substring = true)).assertDoesNotExist()
             assertFalse(InsertionPolicy.allowOwnPackageForOnboardingTest)
             assertNull(shadowOf(app).getNextStartedService())
-
-            rule.onNodeWithText("Continue").performClick()
-            rule.waitForIdle()
-            rule.onNodeWithText("Start using it").assertIsDisplayed()
         }
     }
 
     @Test
-    fun `continue from the step reaches done even when no session ran`() {
+    fun `finishing from the last step completes onboarding and opens home`() {
+        allowEverything()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             launchAndThawClock()
-            walkToFirstDictation(scenario, overlayGranted = false)
-            rule.onNodeWithText("Continue").performClick()
-            rule.waitForIdle()
-            rule.onNodeWithText("Start using it").assertIsDisplayed()
+            walkToTryIt(scenario)
+            tap("Continue")
+            rule.onNodeWithText("You are set").assertIsDisplayed()
+            tap("Start dictating")
+            assertTrue(OnboardingStore(app).isCompleted())
+            awaitCompose("home") {
+                rule.onAllNodesWithText("Last dictation", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    rule.onAllNodesWithText("Ready to dictate").fetchSemanticsNodes().isNotEmpty() ||
+                    rule.onAllNodesWithText("The bubble is off").fetchSemanticsNodes().isNotEmpty()
+            }
             assertFalse(InsertionPolicy.allowOwnPackageForOnboardingTest)
         }
+    }
+
+    private fun allowEverything() {
+        ShadowSettings.setCanDrawOverlays(true)
+        assertTrue(Settings.canDrawOverlays(app))
+        Settings.Secure.putString(
+            app.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            "com.martins.whisper/com.martins.whisper.accessibility.DictationAccessibilityService",
+        )
     }
 
     private fun launchAndThawClock() {
@@ -258,25 +252,20 @@ class FirstDictationLiveTest {
         rule.mainClock.autoAdvance = true
     }
 
-    private fun walkToFirstDictation(
-        scenario: ActivityScenario<MainActivity>,
-        overlayGranted: Boolean,
-    ) {
+    private fun walkToTryIt(scenario: ActivityScenario<MainActivity>) {
         refreshSnapshot(scenario)
-        tap("Get started")
         tap("Continue")
-        tap("Next")
-        tap(if (overlayGranted) "Next" else "Skip for now")
-        tap("Skip for now")
-        tap("Next")
+        awaitCompose("allow step") {
+            rule.onAllNodesWithText("Allow three things").fetchSemanticsNodes().isNotEmpty()
+        }
+        tap("Continue")
         awaitCompose("model ready") {
-            rule.onAllNodesWithText("Model ready.").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("is ready.", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         tap("Continue")
-        awaitCompose("first dictation step") {
-            rule.onAllNodesWithText("Try it now").fetchSemanticsNodes().isNotEmpty()
+        awaitCompose("try it step") {
+            rule.onAllNodesWithText("Practice field").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Try your first dictation").assertIsDisplayed()
     }
 
     private fun tap(label: String) {

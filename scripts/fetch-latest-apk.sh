@@ -150,11 +150,11 @@ sanity_check_apk() {
         "lib/arm64-v8a/libmartins_whisper.so" \
         "lib/arm64-v8a/libwhisper.so" \
         "lib/arm64-v8a/libggml.so"; do
-        if ! printf '%s\n' "$entries" | grep -Fqx "$required"; then
+        if ! grep -Fqx "$required" <<<"$entries"; then
           die "APK is missing $required (not a native arm64 build?)" 4
         fi
       done
-      if printf '%s\n' "$entries" | grep -q "lib/x86"; then
+      if grep -q "lib/x86" <<<"$entries"; then
         echo "warning: APK contains x86 libraries (unexpected for the arm64-only build)" >&2
       fi
     else
