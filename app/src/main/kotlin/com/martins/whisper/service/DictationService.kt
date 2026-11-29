@@ -37,9 +37,11 @@ import com.martins.whisper.audio.AudioSource
 import com.martins.whisper.core.AudioEnergy
 import com.martins.whisper.core.TranscriptGate
 import com.martins.whisper.core.asr.ModelManager
-import com.martins.whisper.core.voice.VoiceFeatureExtractor
+import com.martins.whisper.haptics.VibratorHaptics
 import com.martins.whisper.data.SettingsStore
-import com.martins.whisper.overlay.MicBubbleView
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.content.res.Configuration
 import com.martins.whisper.overlay.OverlayController
 import com.martins.whisper.core.asr.ModelCatalog
 import kotlinx.coroutines.CoroutineScope
@@ -68,7 +70,6 @@ class DictationService : Service() {
     private var pressed = false
     private var sessionActive = false
     private var speechDetected = false
-    private val voiceExtractor = VoiceFeatureExtractor()
     @Volatile
     private var currentLevel = 0f
     private var sessionStartElapsed = 0L
@@ -87,23 +88,43 @@ class DictationService : Service() {
     private var sessionRmsDb = 0f
     private var lastLoggedState: String? = null
 
-    private val overlayListener = object : MicBubbleView.Listener {
+    private val overlayListener = object : OverlayController.Listener {
         override fun onPress() = this@DictationService.onPress()
         override fun onRelease() = this@DictationService.onRelease()
         override fun onCancel() = cancelSession()
-        override fun onDragStart() = overlay.beginDrag()
-        override fun onDrag(dxFromDown: Float, dyFromDown: Float) =
-            overlay.dragBy(dxFromDown, dyFromDown)
-        override fun onDragEnd() = overlay.endDrag()
-        override fun onSettingsTap() = openSettings()
-        override fun onStopTap() = stopEverything()
+    }
+
+    /** Screen lock cycle: a dismissed bubble stays hidden until the next unlock. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> overlay.onScreenOff()
+                Intent.ACTION_SCREEN_ON -> overlay.onScreenOn()
+                Intent.ACTION_USER_PRESENT -> overlay.onUserPresent()
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay.relayout()
     }
 
     override fun onCreate() {
         super.onCreate()
         settings = SettingsStore(this)
         audioSource = audioSourceFactory(this)
-        overlay = OverlayController(this)
+        overlay = OverlayController(this, haptics = VibratorHaptics.from(this) { true })
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         engineHost = DictationEngineHost(
             createEngine = { EngineFactory.create(this, settings) },
             clock = { SystemClock.elapsedRealtime() },
@@ -164,7 +185,6 @@ class DictationService : Service() {
         sessionStartElapsed = SystemClock.elapsedRealtime()
         speechDetected = false
         currentLevel = 0f
-        voiceExtractor.reset()
         engineHost.beginSession()
         engineReady = false
         resetSessionAudio()
@@ -220,7 +240,6 @@ class DictationService : Service() {
             audioSource.start(
                 onFrame = { samples, capturedAt ->
                     if (!sessionActive || id != sessionId) return@start
-                    overlay.onVoiceFeatures(voiceExtractor.process(samples, capturedAt))
                     if (!engineHost.addFrame(samples)) {
                         if (sessionActive && id == sessionId) {
                             scope.launch { fail("Audio buffer overflow; dictation aborted") }
@@ -526,6 +545,7 @@ class DictationService : Service() {
 
     private fun stopEverything() {
         settings.overlayEnabled = false
+        overlay.clearDismissed()
         pressed = false
         sessionActive = false
         sessionId += 1
@@ -691,6 +711,7 @@ class DictationService : Service() {
         stopAudio()
         runCatching { audioSource.release() }
         engineHost.close()
+        runCatching { unregisterReceiver(screenReceiver) }
         overlay.hide()
         DictationStateHolder.publish(DictationState.Idle)
         scope.cancel()
