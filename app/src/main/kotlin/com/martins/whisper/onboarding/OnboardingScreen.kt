@@ -34,10 +34,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.martins.whisper.R
 import com.martins.whisper.accessibility.InsertionPolicy
 import com.martins.whisper.dictation.DictationState
@@ -71,7 +74,7 @@ class OnboardingActions(
     val onFinish: () -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun OnboardingScreen(
     state: MainUiState,
@@ -87,7 +90,7 @@ fun OnboardingScreen(
         OnboardingRules.stepBefore(step)?.let { step = it }
     }
     Column(
-        modifier = modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Spacing.gutter, vertical = Spacing.lg),
+        modifier = modifier.semantics { testTagsAsResourceId = true }.fillMaxSize().safeDrawingPadding().padding(horizontal = Spacing.gutter, vertical = Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         Text(
@@ -122,12 +125,12 @@ fun OnboardingScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             OnboardingRules.stepBefore(step)?.let { previous ->
-                QuietButton(stringResource(R.string.onb_back)) { step = previous }
+                QuietButton(stringResource(R.string.onb_back), modifier = Modifier.testTag("onb_back")) { step = previous }
             }
             val next = OnboardingRules.stepAfter(step)
             PrimaryButton(
                 text = stringResource(if (next == null) R.string.onb_finish else R.string.onb_next),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).testTag("onb_next"),
                 enabled = canAdvance,
             ) {
                 when {
@@ -184,7 +187,7 @@ private fun AllowStep(state: MainUiState, actions: OnboardingActions) {
                     )
                     Text(check.item.label(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     val fix = check.fix
-                    if (fix != null) TonalButton(fix.action()) { actions.onFix(fix) }
+                    if (fix != null) TonalButton(fix.action(), modifier = Modifier.testTag("onb_fix_" + fix.name.lowercase())) { actions.onFix(fix) }
                 }
             }
     }
@@ -211,7 +214,7 @@ private fun ModelStep(state: MainUiState, models: ModelBrowserState, actions: On
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (models.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
-                PrimaryButton(stringResource(R.string.onb_model_start)) { actions.onStartModel() }
+                PrimaryButton(stringResource(R.string.onb_model_start), modifier = Modifier.testTag("onb_model_start")) { actions.onStartModel() }
             }
         }
     }
@@ -244,7 +247,7 @@ private fun TryItStep() {
     OutlinedTextField(
         value = practice,
         onValueChange = { practice = it },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("onb_practice"),
         label = { Text(stringResource(R.string.onb_try_field)) },
         minLines = 3,
     )

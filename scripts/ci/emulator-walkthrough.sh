@@ -52,18 +52,23 @@ dump_ui() {
 }
 
 ui_find() {
-    # $1 attr: text|content-desc ; $2 value ; $3 mode: exact|contains ; $4 optional "clickable"
+    # $1 attr: text|desc|id|class ; $2 value ; $3 mode: exact|contains ; $4 optional "clickable"|"enabled"
     python3 - "$DUMP_LOCAL" "$@" <<'PYEOF'
 import re, sys, xml.etree.ElementTree as ET
 path, attr, value, mode = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-attr = "content-desc" if attr == "desc" else attr
+attr = {"desc": "content-desc", "id": "resource-id"}.get(attr, attr)
 want_clickable = len(sys.argv) > 5 and sys.argv[5] == "clickable"
+want_enabled = len(sys.argv) > 5 and sys.argv[5] == "enabled"
 def matches(node):
     raw = node.get(attr, "")
+    if attr == "resource-id":
+        raw = raw.rsplit("/", 1)[-1]
     return raw == value if mode == "exact" else value.lower() in raw.lower()
 nodes = [n for n in ET.parse(path).getroot().iter("node") if matches(n)]
 if want_clickable:
     nodes = [n for n in nodes if n.get("clickable") == "true"] or nodes
+if want_enabled:
+    nodes = [n for n in nodes if n.get("enabled") == "true"]
 if not nodes:
     sys.exit(1)
 m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", nodes[0].get("bounds", ""))
@@ -76,6 +81,17 @@ PYEOF
 present() {
     dump_ui || return 1
     ui_find "$@" >/dev/null 2>&1
+}
+
+# wait_for with the 5th ui_find arg: wait_for_enabled id onb_next exact 30 step
+wait_enabled() {
+    local deadline=$((SECONDS + $4))
+    LAST_STEP="$5"
+    while (( SECONDS < deadline )); do
+        if dump_ui && ui_find "$1" "$2" "$3" enabled >/dev/null 2>&1; then return 0; fi
+        sleep 3
+    done
+    fail "timeout ${4}s waiting for enabled $1 '$2' on step $5"
 }
 
 tap_at() {
@@ -284,48 +300,47 @@ adb get-state | grep -q device || fail "no adb device"
 # Provision fresh state, fixture, prefs, permissions; launch into onboarding.
 provision
 
-echo "-- onboarding"
-wait_for text "Talk. It types." contains 90 welcome
-shot 01-welcome "Onboarding: welcome" "text 'Talk. It types.' visible"
-tap_by text "Get started" contains
+echo "-- onboarding (5 steps: WELCOME, ALLOW, MODEL, TRY_IT, DONE)"
+# Stable selectors: testTags exposed as resource-ids (onb_next, onb_back, onb_fix_*,
+# onb_model_start, onb_practice). Copy text is only used where there is no tag.
+wait_for id onb_next exact 90 welcome
+wait_for text "Speak, and it types" contains 15 welcome-title
+shot 01-welcome "Onboarding: welcome (1/5)" "welcome title, privacy note, language chip, Continue enabled"
+wait_enabled id onb_next exact 15 welcome-next
+tap_by id onb_next exact
+LAST_STEP="allow-step"
 
-wait_for text "Your language" contains 30 language-step
-shot 02-language "Onboarding: language" "language list visible"
-tap_by text "English" contains clickable
-wait_for text "✓" contains 15 language-selected
-shot 02b-language-selected "Onboarding: language" "English row selected (✓)"
-tap_by text "Continue" contains
+wait_for text "Allow three things" contains 30 allow-step
+shot 02-allow "Onboarding: allow (2/5)" "three permission rows, Continue disabled until all granted"
+# Continue is gated by the permissions: it must be disabled while the mic is missing.
+dump_ui || fail "dump failed"
+ui_find id onb_fix_grant_mic exact >/dev/null 2>&1 || fail "mic fix button missing on a fresh install"
+if ui_find id onb_next exact enabled >/dev/null 2>&1; then
+    fail "Continue enabled while the microphone is not granted"
+fi
 
-wait_for text "Let me hear you" contains 30 perm-mic
-shot 03-permission-mic "Onboarding: mic permission" "'Allow microphone' shown"
-tap_by text "Allow microphone" contains
+tap_by id onb_fix_grant_mic exact
 wait_for text "record audio" contains 30 mic-dialog
-shot 03b-mic-system-dialog "System permission dialog" "RECORD_AUDIO dialog visible"
+shot 02b-mic-system-dialog "System permission dialog" "RECORD_AUDIO dialog visible"
 tap_by text "While using the app" contains
-wait_for text "Granted" contains 30 perm-mic-granted
-shot 03c-mic-granted "Onboarding: mic permission" "mic Granted after dialog"
-# Permission steps do not auto-advance after granting; the mic screen keeps its
-# own Next button (proven by FAIL-perm-overlay.png from run 43796605989).
-tap_by text "Next" exact
+wait_gone id onb_fix_grant_mic exact 30 mic-granted
+shot 02c-mic-granted "Onboarding: allow" "mic row flipped to Done (fix button gone)"
 
-wait_for text "Show the mic bubble" contains 30 perm-overlay
-shot 04-permission-overlay "Onboarding: overlay permission" "overlay Granted via appops"
-tap_by text "Next" exact
+# Overlay was granted via appops in provision; the app must see it.
+if present id onb_fix_grant_overlay exact; then
+    fail "overlay permission not recognised by the app after appops grant"
+fi
 
-wait_for text "Type for you" contains 30 perm-accessibility
 sleep 1
-if present text "Next" exact; then
-    echo "accessibility: granted via settings put (fast path)"
-    shot 05-permission-accessibility "Onboarding: accessibility permission" "accessibility Granted"
-    tap_by text "Next" exact
-else
+if present id onb_fix_accessibility_guide exact; then
     # The app still sees the service disabled; grant it the way a user does.
     # The emulator image is pinned (API 34), so the system screens are stable.
     echo "accessibility: settings put not visible to the app; granting via system UI"
-    tap_by text "Open accessibility" contains
+    tap_by id onb_fix_accessibility_guide exact
+    wait_for text "Open Accessibility" contains 20 accessibility-guide
+    shot 02d-accessibility-guide "Accessibility guide sheet" "numbered steps + Open Accessibility"
+    tap_by text "Open Accessibility" contains
     wait_for text "Accessibility" contains 20 accessibility-settings
-    # Row sits at the top under "Downloaded apps"; probe the app name so it
-    # matches whichever label the settings list exposes.
     scroll_to text "Martins Whisper" contains 10
     tap_by text "Martins Whisper" contains
     wait_for class android.widget.Switch exact 15 accessibility-detail
@@ -340,88 +355,87 @@ else
     sleep 2
     adb shell input keyevent KEYCODE_BACK || fail "back key failed"
     adb shell input keyevent KEYCODE_BACK || fail "back key failed"
-    wait_for text "Granted" contains 60 perm-accessibility-granted
-    shot 05-permission-accessibility "Onboarding: accessibility permission" "accessibility Granted via system UI"
-    tap_by text "Next" exact
+    wait_gone id onb_fix_accessibility_guide exact 60 accessibility-granted
+else
+    echo "accessibility: granted via settings put (fast path)"
 fi
+wait_enabled id onb_next exact 30 allow-continue
+shot 03-allow-done "Onboarding: allow" "all three rows Done, Continue enabled"
+tap_by id onb_next exact
 
-wait_for text "Stay informed" contains 30 perm-notifications
-shot 06-permission-notifications "Onboarding: notifications permission" "notifications Granted"
-tap_by text "Next" exact
-
-echo "-- model step (real ggml-tiny download, checksum verified by the app)"
-wait_for text "Choose your model" contains 30 model-step
-shot 07-model-step "Onboarding: model download" "real ggml-tiny download started"
+echo "-- model step (real ggml-tiny download started on leaving WELCOME, checksum verified by the app)"
+wait_for text "Speech model" contains 30 model-step
+shot 04-model-step "Onboarding: model (3/5)" "model download in progress or ready"
 model_deadline=$((SECONDS + 900))
-until present text "Model ready." contains; do
-    if present text "Retry" exact; then
-        tap_by text "Retry" exact || true
-        echo "model download retry tapped ($(date -u +%H:%M:%SZ))"
+until present text "is ready." contains; do
+    if present id onb_model_start exact; then
+        tap_by id onb_model_start exact || true
+        echo "model download (re)start tapped ($(date -u +%H:%M:%SZ))"
     fi
-    (( SECONDS < model_deadline )) || fail "model download did not finish within 900s (retry loop exhausted)"
+    (( SECONDS < model_deadline )) || fail "model download did not finish within 900s"
     sleep 10
 done
-shot 07b-model-ready "Onboarding: model download" "ggml-tiny installed ('Model ready.')"
-tap_by text "Continue" contains
+shot 04b-model-ready "Onboarding: model" "'<name> is ready.' (ggml-tiny installed)"
+wait_enabled id onb_next exact 30 model-continue
+tap_by id onb_next exact
 
-echo "-- first dictation"
-wait_for text "Try your first dictation" contains 30 first-dictation
-shot 08-first-dictation "Onboarding: first dictation" "practice field + 'Try it now'"
-tap_by text "Try it now" contains
-wait_bubble 45 first-dictation-bubble
-shot 08b-bubble-idle "Overlay bubble" "bubble window present (dumpsys)"
-dictate_once 08 8 "fellow" 480
-shot 08c-transcript-result "Onboarding: first dictation" \
-    "transcript containing 'fellow' in the practice field"
-tap_by text "Continue" contains
+echo "-- try it (live practice field + bubble + WAV inject)"
+wait_for id onb_practice exact 30 try-it
+wait_bubble 45 try-it-bubble
+shot 05-try-it "Onboarding: try it (4/5)" "practice field shown, bubble window present (dumpsys)"
+tap_by id onb_practice exact
+sleep 1
+dictate_once 05 8 "Inserted." 480
+wait_for text "fellow" contains 30 try-it-field
+shot 05c-transcript-result "Onboarding: try it" \
+    "status 'Inserted.' (not 'Copied') and transcript containing 'fellow' in the practice field"
+wait_enabled id onb_next exact 15 try-continue
+tap_by id onb_next exact
 
 echo "-- done step"
 wait_for text "You are set" contains 30 done
-shot 09-done "Onboarding: done" "'You are set' + 'Start using it'"
-tap_by text "Start using it" contains
+shot 06-done "Onboarding: done (5/5)" "'You are set' + 'Start dictating'"
+tap_by text "Start dictating" contains
 
 echo "-- home"
-wait_for text "Ready" exact 45 home
-wait_for text "Floating bubble" contains 15 home-bubble
-shot 10-home "Home screen" "'Ready' pill, 'Floating bubble' switch, bubble overlay"
+wait_for text "Ready to dictate" contains 45 home
+wait_bubble 30 home-bubble
+shot 07-home "Home screen" "'Ready to dictate' hero, readiness satisfied, bubble window present, last dictation card"
+wait_for text "Last dictation" contains 15 home-last-dictation
 tap_by desc "Settings" exact
 
-echo "-- settings (legacy gear screen)"
-wait_for text "Permissions" contains 45 settings
-shot 11-settings "Settings (gear)" "permission rows + overlay toggle visible"
-scroll_to text "Import custom model" contains 8
-shot 12-settings-models "Settings: model browser" "model rows with Download/Import/Delete actions"
-# Tiny rows sit above the Import row this step just scrolled to; walk back up
-# to them before tapping.
+echo "-- settings (single Compose screen)"
+wait_for text "Status" exact 45 settings
+shot 08-settings "Settings: status" "status rows (Granted) at the top"
+scroll_to text "Import custom model" contains 10
+shot 09-settings-models "Settings: model manager" "model rows + Import custom model"
 scroll_to text "Tiny (multilingual)" contains 12
-tap_by text "Tiny (multilingual)" contains
-shot 12b-model-selected "Settings: model selection" "Tiny row selected ('Installed and ready.')"
-scroll_to text "Compute backend" contains 8
-shot 13-settings-backend "Settings: backend + language + idle" "Compute backend section visible"
-scroll_to text "Diagnostics" contains 8
-shot 14-settings-diagnostics "Settings: diagnostics" "Diagnostics section visible"
+shot 09b-model-installed "Settings: model manager" "Tiny row visible with installed status"
+scroll_to text "Vibration feedback" contains 12
+shot 10-settings-behaviour "Settings: behaviour + haptics" "boot start, idle unload, haptics switch"
 
 echo "-- overlay toggle round trip"
-# The toggle sits near the top of settings; the Diagnostics step above left us
-# at the bottom, so walk back up first (blind tap failed in run 43805327052).
-scroll_to text "Start overlay" contains 12
-tap_by text "Start overlay" contains overlay-on
-wait_bubble 45 overlay-bubble-on
-tap_by text "Stop overlay" contains overlay-off
+scroll_to text "Show bubble" contains 12
+tap_by text "Show bubble" contains
 wait_bubble_gone 30 overlay-bubble-off
-shot 15-overlay-toggle "Overlay bubble round trip" "bubble stopped then restarted via toggle"
-tap_by text "Start overlay" contains overlay-on-2
-wait_bubble 45 overlay-bubble-on-2
+shot 11-overlay-off "Settings: bubble toggle" "bubble window gone after switching off"
+tap_by text "Show bubble" contains
+wait_bubble 45 overlay-bubble-on
+shot 11b-overlay-on "Settings: bubble toggle" "bubble window back after switching on"
 
-echo "-- home transcript after a real second dictation"
-adb shell input keyevent KEYCODE_BACK || fail "back key failed"
-wait_for text "Ready" exact 30 home-2
-# Home has no focused text field, so the second session lands in the clipboard
-# fallback: the card shows the Success message, not the raw transcript (run
-# 43806441757 waited 480s for 'fellow' in vain). The card only renders once a
-# session actually completed.
-dictate_once 16 8 "Last transcript" 480
-shot 16b-home-transcript "Home: last transcript" "second dictation completed; card shows the clipboard-fallback message"
+scroll_to text "Diagnostics" contains 12
+tap_by text "Show" exact
+wait_for text "Native whisper.cpp" contains 15 diagnostics
+shot 12-settings-diagnostics "Settings: advanced diagnostics" "Diagnostics expanded with native whisper.cpp line"
+
+echo "-- home after a real second dictation (no focused field -> clipboard fallback)"
+tap_by desc "Back" exact
+wait_for text "Ready to dictate" contains 30 home-2
+# Home has no focused text field, so the session lands in the clipboard
+# fallback; the card shows 'Copied, not inserted'. A fresh dictation is the only
+# way that text can appear (the first session ended as Inserted).
+dictate_once 13 8 "Copied, not inserted" 480
+shot 13b-home-transcript "Home: last dictation" "second dictation completed; card shows clipboard-fallback outcome"
 
 echo "== walkthrough OK: $(date -u +%H:%M:%SZ) =="
 echo "manifest:"
