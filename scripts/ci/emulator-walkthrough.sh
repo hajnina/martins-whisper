@@ -364,12 +364,15 @@ if present id onb_fix_accessibility_guide exact; then
     sleep 2
     adb shell input keyevent KEYCODE_BACK || fail "back key failed"
     adb shell input keyevent KEYCODE_BACK || fail "back key failed"
-    # Back in the app the guide sheet is still open (it does not auto-close on grant; a
-    # modal sheet also hides the screen behind it from uiautomator). Dismiss it with
-    # Back, then the row behind must show Done.
-    wait_for text "Turn on text insertion" exact 30 guide-after-grant
-    adb shell input keyevent KEYCODE_BACK || fail "back key failed"
-    wait_gone text "Turn on text insertion" exact 20 guide-dismiss
+    # The app closes the sheet itself once the service is on; Back is only the fallback.
+    sleep 3
+    if present text "Turn on text insertion" exact; then
+        echo "guide sheet still open after the grant; dismissing with Back"
+        adb shell input keyevent KEYCODE_BACK || fail "back key failed"
+        wait_gone text "Turn on text insertion" exact 20 guide-dismiss
+    else
+        echo "guide sheet closed itself after the grant"
+    fi
     wait_gone id onb_fix_accessibility_guide exact 60 accessibility-granted
 else
     echo "accessibility: granted via settings put (fast path)"

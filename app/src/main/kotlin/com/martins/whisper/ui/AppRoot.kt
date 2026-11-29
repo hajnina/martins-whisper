@@ -173,6 +173,10 @@ fun AppRoot(vm: MainViewModel, request: LaunchRequest?, onRequestConsumed: () ->
             onDismiss = { showLanguage = false },
         )
     }
+    // The guide has done its job once the service is on; close it so the screen behind is usable.
+    LaunchedEffect(state.permissions.accessibility) {
+        if (state.permissions.accessibility) showGuide = false
+    }
     if (showGuide) {
         AccessibilityGuideSheet(
             onOpenAppInfo = { context.startActivity(SystemPermissions.appInfoIntent(context)) },
