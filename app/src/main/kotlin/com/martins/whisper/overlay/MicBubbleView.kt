@@ -7,20 +7,24 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.os.SystemClock
-import android.text.TextPaint
-import android.text.TextUtils
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import com.martins.whisper.core.voice.OrbDynamics
-import com.martins.whisper.core.voice.OrbMotion
 import com.martins.whisper.core.voice.VoiceFeatures
 import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.ui.orb.AnimationPolicy
-import kotlin.math.abs
+import com.martins.whisper.ui.theme.WhisperOverlayPalette
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 
+/**
+ * Precision Instrument bubble: one full-radius capsule that is 72x72 at rest and 180x72 while
+ * recording, with a 2 dp paper bezel. All geometry and colour roles live here; the window only
+ * decides whether the expanded width is available.
+ */
 class MicBubbleView(context: Context) : View(context) {
 
     interface Listener {
@@ -44,11 +48,7 @@ class MicBubbleView(context: Context) : View(context) {
         set(value) {
             val previous = field
             field = value
-            if (value is DictationState.Loading || value is DictationState.Processing) {
-                startSpinner()
-            } else {
-                stopSpinner()
-            }
+            if (value is DictationState.Loading) startSpinner() else stopSpinner()
             if (previous::class != value::class) {
                 when (value) {
                     is DictationState.Success -> hapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -61,47 +61,53 @@ class MicBubbleView(context: Context) : View(context) {
                     else -> Unit
                 }
             }
-            updateOrbAnimation(value)
+            previousTone = plateColorFor(previous)
+            toneSpring = SpringValue(0f)
+            toneTarget = 1f
+            if (value is DictationState.Success) {
+                checkScale = SpringValue(CHECK_FROM)
+                checkTarget = 1f
+            } else if (value !is DictationState.Success) {
+                checkTarget = 1f
+            }
+            if (value is DictationState.Error && AnimationPolicy.enabled()) {
+                shakeSpring = SpringValue(-dp(SHAKE_DP), 0f)
+            } else if (AnimationPolicy.enabled()) {
+                shakeSpring = SpringValue(0f)
+            }
+            startMotion()
             contentDescription = BubblePresentation.of(value).contentDescription
             invalidate()
         }
 
     private val density = resources.displayMetrics.density
-    private val bubbleSizePx = dp(56f)
-    val expandedWidthPx = dp(240f).toInt()
-    val expandedHeightPx = dp(64f).toInt()
-
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val maxTextWidth = dp(240f) - dp(124f)
 
-    private val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val timerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = sp(15f)
-        isFakeBoldText = true
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
-    private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = sp(12f)
-        alpha = 220
-    }
+    private val glyphPath = Path()
 
-    private val orbDynamics = OrbDynamics()
-    private val orbRenderer = SoundOrbRenderer()
-    private var orbRunning = false
-    private var lastOrbFrameAt = 0L
-    private var previousSpeechDetected = false
-    private var stopOrbAfter: Runnable? = null
     private var latestFeatures: VoiceFeatures? = null
     private var latestFeaturesAt = 0L
-    internal var lastOrbMotion: OrbMotion? = null
-        private set
-    private val orbTick = object : Runnable {
+    private var ribbonLevel = 0.55f
+
+    private var widthSpring = SpringValue(0f)
+    private var toneSpring = SpringValue(1f)
+    private var toneTarget = 1f
+    private var previousTone = WhisperOverlayPalette.InstrumentPlate
+    private var checkScale = SpringValue(1f)
+    private var checkTarget = 1f
+    private var shakeSpring = SpringValue(0f)
+    private var motionRunning = false
+    private var lastFrameAt = 0L
+
+    private val motionTick = object : Runnable {
         override fun run() {
-            if (!orbRunning) return
+            if (!motionRunning) return
             invalidate()
             postDelayed(this, 16)
         }
@@ -120,388 +126,226 @@ class MicBubbleView(context: Context) : View(context) {
 
     private var downRawX = 0f
     private var downRawY = 0f
-    private var downAt = 0L
+    private var downEventTime = 0L
     private var tracking = false
     private var dragging = false
-    private var stopOnUp = false
-    private var pendingControl: Control? = null
-
-    private enum class Control { SETTINGS, STOP }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-    }
+    private var latchedAtDown = false
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = event.rawX
                 downRawY = event.rawY
-                downAt = SystemClock.elapsedRealtime()
+                downEventTime = event.eventTime
                 dragging = false
-                val control = controlAt(event.x, event.y)
-                if (control != null) {
-                    pendingControl = control
-                    tracking = false
-                    stopOnUp = false
-                } else {
-                    pendingControl = null
-                    tracking = true
-                    // Tap-to-toggle: the first tap starts and latches the session; the next tap
-                    // stops it. A tap must never be turned into a stop by its own ACTION_UP.
-                    stopOnUp = state is DictationState.Loading || state is DictationState.Recording
-                    if (!stopOnUp) {
-                        hapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        listener?.onPress()
-                    }
+                tracking = true
+                // Tap-to-toggle: a short tap starts and latches the session; the next tap stops
+                // it. A hold only stops a session this press started, never an existing latch.
+                latchedAtDown = state is DictationState.Loading || state is DictationState.Recording
+                if (!latchedAtDown) {
+                    hapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    listener?.onPress()
                 }
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (pendingControl != null) return true
                 if (!tracking) return true
                 val totalX = event.rawX - downRawX
                 val totalY = event.rawY - downRawY
-                if (!dragging && (abs(totalX) > touchSlop || abs(totalY) > touchSlop)) {
+                if (!dragging && (kotlin.math.abs(totalX) > touchSlop || kotlin.math.abs(totalY) > touchSlop)) {
                     dragging = true
                     listener?.onCancel()
                     listener?.onDragStart()
                 }
-                if (dragging) {
-                    listener?.onDrag(totalX, totalY)
-                }
+                if (dragging) listener?.onDrag(totalX, totalY)
                 return true
             }
 
             MotionEvent.ACTION_UP -> {
-                pendingControl?.let {
-                    if (it == Control.SETTINGS) listener?.onSettingsTap() else listener?.onStopTap()
-                    pendingControl = null
-                    return true
-                }
                 if (tracking) {
                     if (dragging) {
                         listener?.onDragEnd()
-                    } else if (stopOnUp) {
-                        hapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        listener?.onRelease()
+                    } else {
+                        // Exactly one owner stops on release: a hold stops the session this
+                        // press started, while a tap stops an already latched session.
+                        val held = event.eventTime - downEventTime >= HOLD_THRESHOLD_MS
+                        if (held != latchedAtDown) {
+                            hapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            listener?.onRelease()
+                        }
                     }
                 }
                 tracking = false
                 dragging = false
-                stopOnUp = false
+                latchedAtDown = false
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                pendingControl = null
                 if (tracking && !dragging) listener?.onCancel()
                 tracking = false
                 dragging = false
-                stopOnUp = false
+                latchedAtDown = false
                 return true
             }
         }
         return super.onTouchEvent(event)
     }
 
-    private fun isExpandedLayout(): Boolean = width >= expandedWidthPx * 0.9f
-
     /** Measured features from the capture path; safe to call from any thread. */
     fun onVoiceFeatures(features: VoiceFeatures) {
         post {
             latestFeatures = features
             latestFeaturesAt = SystemClock.elapsedRealtime()
-            if (state is DictationState.Recording) startOrb()
-            invalidate()
-        }
-    }
-
-    /**
-     * The orb only animates on a real state: while recording (level is measured RMS) and for a
-     * short decay after success/error. Idle and loading stay static except for their spinner.
-     */
-    private fun updateOrbAnimation(value: DictationState) {
-        if (!AnimationPolicy.enabled()) {
-            stopOrb()
-            return
-        }
-        stopOrbAfter?.let { removeCallbacks(it) }
-        stopOrbAfter = null
-        when (value) {
-            is DictationState.Idle -> stopOrb()
-            is DictationState.Recording -> startOrb()
-            is DictationState.Success, is DictationState.NothingHeard, is DictationState.Error -> {
-                startOrb()
-                val stop = Runnable { stopOrb() }
-                stopOrbAfter = stop
-                postDelayed(stop, 1_200L)
+            if (state is DictationState.Recording) {
+                startMotion()
+                invalidate()
             }
-            else -> Unit
-        }
-    }
-
-    private fun startOrb() {
-        if (!AnimationPolicy.enabled()) return
-        orbRunning = true
-        lastOrbFrameAt = SystemClock.elapsedRealtime()
-        removeCallbacks(orbTick)
-        post(orbTick)
-    }
-
-    private fun stopOrb() {
-        orbRunning = false
-        removeCallbacks(orbTick)
-    }
-
-    private fun motionForDraw(): OrbMotion {
-        val now = SystemClock.elapsedRealtime()
-        val dt = if (lastOrbFrameAt == 0L) 1f / 60f else ((now - lastOrbFrameAt) / 1000f).coerceIn(0f, 0.1f)
-        lastOrbFrameAt = now
-        val current = state
-        if (current is DictationState.Recording) {
-            val measured = latestFeatures?.takeIf { now - latestFeaturesAt < FEATURE_FRESH_MS }
-            if (measured != null) {
-                return orbDynamics.update(
-                    level = measured.level,
-                    pitchNorm = measured.pitchHz?.let { measured.pitchNorm },
-                    voicedProb = measured.voicedProb,
-                    brightness = measured.brightness,
-                    onset = measured.onset,
-                    dtSeconds = dt,
-                )
-            }
-            val onset = current.speechDetected && !previousSpeechDetected
-            previousSpeechDetected = current.speechDetected
-            val voiced = if (current.speechDetected) 1f else 0f
-            return orbDynamics.update(current.level, null, voiced, null, onset, dt)
-        }
-        previousSpeechDetected = false
-        return orbDynamics.idle(dt)
-    }
-
-    private fun controlAt(x: Float, y: Float): Control? {
-        if (state is DictationState.Idle) return null
-        if (!isExpandedLayout()) return null
-        val height = height.toFloat().takeIf { it > 0f } ?: expandedHeightPx.toFloat()
-        val width = width.toFloat().takeIf { it > 0f } ?: expandedWidthPx.toFloat()
-        if (y < height * 0.15f || y > height * 0.85f) return null
-        val stopCenter = width - dp(52f)
-        val gearCenter = width - dp(20f)
-        return when {
-            abs(x - gearCenter) <= dp(17f) -> Control.SETTINGS
-            abs(x - stopCenter) <= dp(17f) -> Control.STOP
-            else -> null
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val height = height.toFloat()
-        val width = width.toFloat()
-        val expanded = state !is DictationState.Idle && isExpandedLayout()
-        val visual = BubblePresentation.of(state)
-        val accent = visual.accent
+        val now = SystemClock.elapsedRealtime()
+        val dt = frameDelta(now)
+        stepSprings(dt)
 
-        if (expanded) {
-            surfacePaint.color = Color.argb(242, 22, 28, 32)
-            canvas.drawRoundRect(RectF(0f, 0f, width, height), height / 2f, height / 2f, surfacePaint)
-            ringPaint.color = Color.argb(70, 255, 255, 255)
-            ringPaint.strokeWidth = dp(1f)
-            canvas.drawRoundRect(
-                RectF(dp(0.5f), dp(0.5f), width - dp(0.5f), height - dp(0.5f)),
-                height / 2f,
-                height / 2f,
-                ringPaint,
-            )
-        }
-
-        val circleCenter = if (expanded) height / 2f else min(width, height) / 2f
-        val circleRadius = if (expanded) height / 2f - dp(3f) else min(width, height) / 2f - dp(1f)
-        val circleRect = RectF(
-            circleCenter - circleRadius,
-            circleCenter - circleRadius,
-            circleCenter + circleRadius,
-            circleCenter + circleRadius,
+        val recording = state is DictationState.Recording
+        val expanded = recording && width > height * 1.4f
+        val target = if (expanded) 1f else 0f
+        if (!AnimationPolicy.enabled() || !expanded) widthSpring = SpringValue(target)
+        val morph = widthSpring.position.coerceIn(0f, 1f)
+        val collapsedWidth = dp(DISC_DP)
+        val drawnWidth = collapsedWidth + (width - collapsedWidth) * morph
+        val left = width - drawnWidth
+        val top = 0f
+        val right = width.toFloat()
+        val bottom = height.toFloat()
+        val radius = min(drawnWidth, bottom) / 2f
+        val plate = RectF(left, top, right, bottom)
+        val inner = RectF(
+            left + dp(BEZEL_DP),
+            top + dp(BEZEL_DP),
+            right - dp(BEZEL_DP),
+            bottom - dp(BEZEL_DP),
         )
-        val orbMotion = motionForDraw()
-        lastOrbMotion = orbMotion
-        orbRenderer.draw(canvas, circleRect, orbMotion, accent)
 
-        when (visual.icon) {
-            BubbleIcon.SPINNER -> drawSpinner(canvas, circleRect)
-            BubbleIcon.TRANSCRIBING -> drawTranscribing(canvas, circleCenter)
-            BubbleIcon.CHECK -> drawCheck(canvas, circleCenter)
-            BubbleIcon.CROSS -> drawCross(canvas, circleCenter)
-            BubbleIcon.MIC, BubbleIcon.MIC_LEVELS -> drawMic(canvas, circleCenter, circleRadius)
+        val tone = if (AnimationPolicy.enabled()) {
+            ColorUtils.lerp(previousTone, plateColorFor(state), toneSpring.position.coerceIn(0f, 1f))
+        } else {
+            plateColorFor(state)
         }
+        val shake = if (AnimationPolicy.enabled()) shakeSpring.position else 0f
 
-        if (expanded) {
-            drawExpandedContent(canvas, width, height)
-            drawGear(canvas, width - dp(20f), height / 2f)
-            drawStop(canvas, width - dp(52f), height / 2f)
-        }
-    }
+        canvas.save()
+        canvas.translate(shake, 0f)
+        drawCapsule(canvas, plate, radius, WhisperOverlayPalette.InstrumentPaper)
+        drawCapsule(canvas, inner, (radius - dp(BEZEL_DP)).coerceAtLeast(0f), tone)
 
-    private fun drawExpandedContent(canvas: Canvas, width: Float, height: Float) {
-        val textX = dp(64f)
-        val centerY = height / 2f
-        when (val current = state) {
-            is DictationState.Recording -> {
-                timerPaint.textAlign = Paint.Align.LEFT
-                val text = formatElapsed(current.elapsedMs)
-                canvas.drawText(text, textX, centerY + dp(5f), timerPaint)
-                drawLevelBars(canvas, textX + dp(58f), centerY, current.level)
+        val cx = plate.centerX()
+        val cy = plate.centerY()
+        when (state) {
+            is DictationState.Idle -> {
+                drawMic(canvas, cx, cy, WhisperOverlayPalette.InstrumentGlyph)
+                drawStatusDot(canvas, cx, cy)
             }
             is DictationState.Loading -> {
-                labelPaint.textAlign = Paint.Align.LEFT
-                drawEllipsized(canvas, current.label, textX, centerY + dp(4f), maxTextWidth)
+                drawMic(canvas, cx, cy, WhisperOverlayPalette.InstrumentMuted)
+                drawSegmentArc(canvas, cx, cy, radius, litOffset = spinnerAngle)
+            }
+            is DictationState.Recording -> {
+                if (morph > 0.55f) {
+                    drawRibbon(canvas, cx)
+                    drawStopDisc(canvas, plate.right)
+                } else {
+                    drawCompactRecording(canvas, cx, cy, radius)
+                }
             }
             is DictationState.Processing -> {
-                labelPaint.textAlign = Paint.Align.LEFT
-                drawEllipsized(canvas, current.label, textX, centerY + dp(4f), maxTextWidth)
+                drawMic(canvas, cx, cy, WhisperOverlayPalette.InstrumentMuted)
+                drawSegmentArc(canvas, cx, cy, radius, litOffset = 0f)
             }
-            is DictationState.Success -> {
-                labelPaint.textAlign = Paint.Align.LEFT
-                drawEllipsized(canvas, current.message, textX, centerY + dp(4f), maxTextWidth)
-            }
-            is DictationState.NothingHeard -> {
-                labelPaint.textAlign = Paint.Align.LEFT
-                drawEllipsized(canvas, current.message, textX, centerY + dp(4f), maxTextWidth)
-            }
-            is DictationState.Error -> {
-                labelPaint.textAlign = Paint.Align.LEFT
-                drawEllipsized(canvas, current.message, textX, centerY + dp(4f), maxTextWidth)
-            }
-            DictationState.Idle -> Unit
+            is DictationState.Success -> drawCheck(canvas, cx, cy, checkScale.position)
+            is DictationState.Error -> drawErrorMark(canvas, cx, cy)
         }
+        canvas.restore()
+        if (motionSettled()) stopMotion()
     }
 
-    private fun drawEllipsized(canvas: Canvas, text: String, x: Float, baseline: Float, maxWidth: Float) {
-        val available = (width - dp(78f) - x).coerceAtLeast(dp(40f))
-        val clipped = TextUtils.ellipsize(text, labelPaint, min(available, maxWidth), TextUtils.TruncateAt.END)
-        canvas.drawText(clipped, 0, clipped.length, x, baseline, labelPaint)
-    }
-
-    private fun drawLevelBars(canvas: Canvas, startX: Float, centerY: Float, level: Float) {
-        val barWidth = dp(4f)
-        val gap = dp(3f)
-        val maxHeight = dp(24f)
-        val normalized = level.coerceIn(0f, 1f)
-        fillPaint.color = Color.WHITE
-        for (index in 0 until 5) {
-            val factor = when (index) {
-                0 -> 0.35f
-                1 -> 0.6f
-                2 -> 1f
-                3 -> 0.7f
-                4 -> 0.4f
-                else -> 0.5f
-            }
-            val barHeight = (maxHeight * (0.15f + normalized * factor)).coerceAtLeast(dp(3f))
-            val left = startX + index * (barWidth + gap)
-            val rect = RectF(left, centerY - barHeight / 2f, left + barWidth, centerY + barHeight / 2f)
-            fillPaint.alpha = 200
-            canvas.drawRoundRect(rect, barWidth / 2f, barWidth / 2f, fillPaint)
-        }
+    private fun drawCapsule(canvas: Canvas, rect: RectF, radius: Float, color: Int) {
+        fillPaint.color = color
         fillPaint.alpha = 255
+        canvas.drawRoundRect(rect, radius, radius, fillPaint)
     }
 
-    private fun drawMic(canvas: Canvas, center: Float, radius: Float) {
-        iconPaint.color = Color.WHITE
-        iconPaint.strokeWidth = dp(2.2f)
-        iconPaint.strokeCap = Paint.Cap.ROUND
-        val bodyWidth = radius * 0.44f
-        val bodyHeight = radius * 0.58f
-        val bodyTop = center - radius * 0.42f
-        val bodyRect = RectF(
-            center - bodyWidth / 2f,
-            bodyTop,
-            center + bodyWidth / 2f,
-            bodyTop + bodyHeight,
+    private fun drawMic(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        val bodyWidth = dp(6.6f)
+        val bodyHeight = dp(12.2f)
+        val bodyCenter = cy - dp(7.2f)
+        fillPaint.color = color
+        fillPaint.alpha = 255
+        canvas.drawRoundRect(
+            RectF(cx - bodyWidth / 2f, bodyCenter - bodyHeight / 2f, cx + bodyWidth / 2f, bodyCenter + bodyHeight / 2f),
+            bodyWidth / 2f,
+            bodyWidth / 2f,
+            fillPaint,
         )
-        canvas.drawRoundRect(bodyRect, bodyWidth / 2f, bodyWidth / 2f, iconPaint)
-        val arcRect = RectF(
-            center - radius * 0.45f,
-            center - radius * 0.18f,
-            center + radius * 0.45f,
-            center + radius * 0.5f,
+        strokePaint.color = color
+        strokePaint.strokeWidth = dp(2.6f)
+        val cradle = dp(9.4f)
+        canvas.drawArc(
+            RectF(cx - cradle, cy - dp(3.2f) - cradle, cx + cradle, cy - dp(3.2f) + cradle),
+            0f,
+            180f,
+            false,
+            strokePaint,
         )
-        canvas.drawArc(arcRect, 0f, 180f, false, iconPaint)
-        canvas.drawLine(center, center + radius * 0.45f, center, center + radius * 0.66f, iconPaint)
-        canvas.drawLine(
-            center - radius * 0.24f,
-            center + radius * 0.66f,
-            center + radius * 0.24f,
-            center + radius * 0.66f,
-            iconPaint,
+        canvas.drawLine(cx, cy + dp(6.2f), cx, cy + dp(11f), strokePaint)
+    }
+
+    private fun drawStatusDot(canvas: Canvas, cx: Float, cy: Float) {
+        val angle = -PI_OVER_4
+        val distance = dp(24.5f)
+        fillPaint.color = WhisperOverlayPalette.InstrumentPaper
+        fillPaint.alpha = 255
+        canvas.drawCircle(
+            cx + distance * cos(angle).toFloat(),
+            cy + distance * sin(angle).toFloat(),
+            dp(STATUS_DOT_DP) / 2f,
+            fillPaint,
         )
     }
 
-    private fun drawSpinner(canvas: Canvas, rect: RectF) {
-        iconPaint.color = Color.WHITE
-        iconPaint.strokeWidth = dp(2.4f)
-        iconPaint.strokeCap = Paint.Cap.ROUND
-        val inset = rect.width() * 0.18f
-        val arcRect = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
-        canvas.drawArc(arcRect, spinnerAngle, 260f, false, iconPaint)
-    }
-
-    private fun drawTranscribing(canvas: Canvas, center: Float) {
-        fillPaint.color = Color.WHITE
-        val radius = dp(2.6f)
-        val gap = dp(7f)
-        for (index in -1..1) {
-            canvas.drawCircle(center + index * gap, center, radius, fillPaint)
-        }
-    }
-
-    private fun drawCheck(canvas: Canvas, center: Float) {
-        iconPaint.color = Color.WHITE
-        iconPaint.strokeWidth = dp(2.6f)
-        iconPaint.strokeCap = Paint.Cap.ROUND
-        iconPaint.strokeJoin = Paint.Join.ROUND
-        val path = Path().apply {
-            moveTo(center - dp(9f), center)
-            lineTo(center - dp(2.5f), center + dp(7f))
-            lineTo(center + dp(10f), center - dp(7f))
-        }
-        canvas.drawPath(path, iconPaint)
-    }
-
-    private fun drawCross(canvas: Canvas, center: Float) {
-        iconPaint.color = Color.WHITE
-        iconPaint.strokeWidth = dp(2.6f)
-        iconPaint.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(center - dp(7f), center - dp(7f), center + dp(7f), center + dp(7f), iconPaint)
-        canvas.drawLine(center + dp(7f), center - dp(7f), center - dp(7f), center + dp(7f), iconPaint)
-    }
-
-    private fun drawGear(canvas: Canvas, cx: Float, cy: Float) {
-        iconPaint.color = Color.argb(225, 255, 255, 255)
-        iconPaint.strokeWidth = dp(1.6f)
-        iconPaint.strokeCap = Paint.Cap.ROUND
-        val inner = dp(3.4f)
-        val outer = dp(8f)
-        canvas.drawCircle(cx, cy, inner, iconPaint)
-        for (index in 0 until 8) {
-            val angle = Math.toRadians((index * 45).toDouble())
-            val cos = kotlin.math.cos(angle).toFloat()
-            val sin = kotlin.math.sin(angle).toFloat()
-            canvas.drawLine(
-                cx + cos * (inner + dp(1.4f)),
-                cy + sin * (inner + dp(1.4f)),
-                cx + cos * outer,
-                cy + sin * outer,
-                iconPaint,
+    private fun drawRibbon(canvas: Canvas, cx: Float) {
+        fillPaint.color = WhisperOverlayPalette.InstrumentPaper
+        fillPaint.alpha = 255
+        val amp = ribbonLevel.coerceIn(0f, 1f)
+        val envelope = floatArrayOf(0.34f, 0.54f, 0.74f, 0.9f, 1f, 0.9f, 0.74f, 0.54f, 0.34f)
+        val pitch = dp(6.3f)
+        val barWidth = dp(2.6f)
+        val ribbonCenter = (width - dp(STOP_ZONE_DP)) / 2f + dp(4f)
+        val base = height / 2f
+        for (index in envelope.indices) {
+            val x = ribbonCenter + (index - envelope.size / 2) * pitch
+            val barHeight = dp(4f) + dp(20f) * envelope[index] * (0.35f + 0.65f * amp)
+            canvas.drawRoundRect(
+                RectF(x - barWidth / 2f, base - barHeight / 2f, x + barWidth / 2f, base + barHeight / 2f),
+                barWidth / 2f,
+                barWidth / 2f,
+                fillPaint,
             )
         }
     }
 
-    private fun drawStop(canvas: Canvas, cx: Float, cy: Float) {
-        fillPaint.color = Color.argb(225, 255, 255, 255)
-        val half = dp(5.5f)
+    private fun drawStopDisc(canvas: Canvas, right: Float) {
+        val cx = right - dp(31.5f)
+        val cy = height / 2f
+        fillPaint.color = WhisperOverlayPalette.InstrumentAccent
+        fillPaint.alpha = 255
+        canvas.drawCircle(cx, cy, dp(18f), fillPaint)
+        val half = dp(6.75f)
+        fillPaint.color = WhisperOverlayPalette.InstrumentOnAccent
         canvas.drawRoundRect(
             RectF(cx - half, cy - half, cx + half, cy + half),
             dp(2f),
@@ -510,12 +354,146 @@ class MicBubbleView(context: Context) : View(context) {
         )
     }
 
-    private fun startSpinner() {
-        if (spinnerRunning) return
-        if (!AnimationPolicy.enabled()) {
-            invalidate()
-            return
+    private fun drawCompactRecording(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        strokePaint.color = WhisperOverlayPalette.InstrumentAccent
+        strokePaint.strokeWidth = dp(5.2f)
+        val ring = radius - dp(7.5f)
+        canvas.drawArc(
+            RectF(cx - ring, cy - ring, cx + ring, cy + ring),
+            -90f,
+            282f,
+            false,
+            strokePaint,
+        )
+        fillPaint.color = WhisperOverlayPalette.InstrumentPaper
+        fillPaint.alpha = 255
+        val half = dp(7f)
+        canvas.drawRoundRect(
+            RectF(cx - half, cy - half, cx + half, cy + half),
+            dp(2f),
+            dp(2f),
+            fillPaint,
+        )
+    }
+
+    private fun drawSegmentArc(canvas: Canvas, cx: Float, cy: Float, radius: Float, litOffset: Float) {
+        strokePaint.strokeWidth = dp(5.2f)
+        strokePaint.strokeCap = Paint.Cap.BUTT
+        val ring = radius - dp(7.5f)
+        val arcRect = RectF(cx - ring, cy - ring, cx + ring, cy + ring)
+        for (index in 0 until SEGMENTS) {
+            val start = index * (360f / SEGMENTS) + 7.5f + litOffset
+            val lit = index == 0 || index == 1 || index == 6 || index == 7
+            strokePaint.color = if (lit) {
+                WhisperOverlayPalette.InstrumentPaper
+            } else {
+                WhisperOverlayPalette.InstrumentSegmentOff
+            }
+            canvas.drawArc(arcRect, start, SEGMENT_SWEEP, false, strokePaint)
         }
+        strokePaint.strokeCap = Paint.Cap.ROUND
+    }
+
+    private fun drawCheck(canvas: Canvas, cx: Float, cy: Float, scale: Float) {
+        canvas.save()
+        canvas.scale(scale.coerceIn(0.5f, 1.2f), scale.coerceIn(0.5f, 1.2f), cx, cy)
+        glyphPath.reset()
+        glyphPath.moveTo(cx - dp(13.7f), cy - dp(3.5f))
+        glyphPath.lineTo(cx - dp(6.7f), cy + dp(4.7f))
+        glyphPath.lineTo(cx + dp(13.7f), cy - dp(12f))
+        strokePaint.color = WhisperOverlayPalette.InstrumentOnAccent
+        strokePaint.strokeWidth = dp(4.9f)
+        canvas.drawPath(glyphPath, strokePaint)
+        canvas.restore()
+    }
+
+    private fun drawErrorMark(canvas: Canvas, cx: Float, cy: Float) {
+        strokePaint.color = WhisperOverlayPalette.InstrumentOnError
+        strokePaint.strokeWidth = dp(5.4f)
+        canvas.drawLine(cx, cy - dp(12f), cx, cy + dp(4f), strokePaint)
+        fillPaint.color = WhisperOverlayPalette.InstrumentOnError
+        fillPaint.alpha = 255
+        canvas.drawCircle(cx, cy + dp(13f), dp(3f), fillPaint)
+    }
+
+    private fun plateColorFor(value: DictationState): Int = when (value) {
+        is DictationState.Success -> WhisperOverlayPalette.InstrumentAccent
+        is DictationState.Error -> WhisperOverlayPalette.InstrumentError
+        else -> WhisperOverlayPalette.InstrumentPlate
+    }
+
+    private fun frameDelta(now: Long): Float {
+        val dt = if (lastFrameAt == 0L) 1f / 60f else ((now - lastFrameAt) / 1000f).coerceIn(0f, 0.05f)
+        lastFrameAt = now
+        return dt
+    }
+
+    private fun stepSprings(dt: Float) {
+        if (!AnimationPolicy.enabled()) return
+        widthSpring = SpringSolver.step(
+            widthSpring,
+            if (state is DictationState.Recording && width > height * 1.4f) 1f else 0f,
+            dt,
+            stiffness = SPATIAL_FAST_K,
+            damping = spatialDamping(SPATIAL_FAST_K),
+        )
+        toneSpring = SpringSolver.step(
+            toneSpring,
+            toneTarget,
+            dt,
+            stiffness = EFFECTS_FAST_K,
+            damping = effectsDamping(EFFECTS_FAST_K),
+        )
+        checkScale = SpringSolver.step(
+            checkScale,
+            checkTarget,
+            dt,
+            stiffness = SPATIAL_FAST_K,
+            damping = spatialDamping(SPATIAL_FAST_K),
+        )
+        shakeSpring = SpringSolver.step(
+            shakeSpring,
+            0f,
+            dt,
+            stiffness = SPATIAL_FAST_K,
+            damping = spatialDamping(SPATIAL_FAST_K),
+        )
+        val current = state
+        if (current is DictationState.Recording) {
+            val measured = latestFeatures?.takeIf { SystemClock.elapsedRealtime() - latestFeaturesAt < FEATURE_FRESH_MS }
+            val targetLevel = measured?.level ?: current.level
+            ribbonLevel = SpringSolver.step(
+                SpringValue(ribbonLevel),
+                targetLevel.coerceIn(0f, 1f),
+                dt,
+                stiffness = EFFECTS_FAST_K,
+                damping = effectsDamping(EFFECTS_FAST_K),
+            ).position
+        }
+    }
+
+    private fun motionSettled(): Boolean =
+        SpringSolver.settled(widthSpring, if (state is DictationState.Recording && width > height * 1.4f) 1f else 0f, 0.002f) &&
+            SpringSolver.settled(toneSpring, toneTarget, 0.002f) &&
+            SpringSolver.settled(checkScale, checkTarget, 0.002f) &&
+            SpringSolver.settled(shakeSpring, 0f, 0.01f) &&
+            state !is DictationState.Recording
+
+    private fun startMotion() {
+        if (!AnimationPolicy.enabled() || motionRunning) return
+        motionRunning = true
+        lastFrameAt = 0L
+        removeCallbacks(motionTick)
+        post(motionTick)
+    }
+
+    private fun stopMotion() {
+        motionRunning = false
+        removeCallbacks(motionTick)
+    }
+
+    private fun startSpinner() {
+        if (spinnerRunning || !AnimationPolicy.enabled()) return
         spinnerRunning = true
         post(spinnerTick)
     }
@@ -525,19 +503,69 @@ class MicBubbleView(context: Context) : View(context) {
         removeCallbacks(spinnerTick)
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startMotion()
+    }
+
     override fun onDetachedFromWindow() {
         stopSpinner()
+        stopMotion()
         super.onDetachedFromWindow()
     }
 
-    fun formatElapsed(elapsedMs: Long): String = BubbleFormat.elapsed(elapsedMs)
+    internal fun springScaleForTest(): Float = checkScale.position
+
+    internal fun ribbonLevelForTest(): Float = ribbonLevel
+
+    /** Renderer seam: jumps every spring to its resting value for a deterministic still. */
+    internal fun settleMotionForTest() {
+        val recording = state is DictationState.Recording
+        widthSpring = SpringValue(if (recording && width > height * 1.4f) 1f else 0f)
+        toneSpring = SpringValue(toneTarget)
+        checkScale = SpringValue(checkTarget)
+        shakeSpring = SpringValue(0f)
+        previousTone = plateColorFor(state)
+        ribbonLevel = (state as? DictationState.Recording)?.level?.coerceIn(0f, 1f) ?: ribbonLevel
+        stopMotion()
+        invalidate()
+    }
 
     private fun dp(value: Float): Float = value * density
 
-    private fun sp(value: Float): Float = value * resources.displayMetrics.scaledDensity
+    private fun spatialDamping(stiffness: Float): Float = 2f * SPATIAL_ZETA * sqrt(stiffness)
+
+    private fun effectsDamping(stiffness: Float): Float = 2f * EFFECTS_ZETA * sqrt(stiffness)
+
+    private object ColorUtils {
+        fun lerp(from: Int, to: Int, fraction: Float): Int {
+            val t = fraction.coerceIn(0f, 1f)
+            val a = (Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * t).toInt()
+            val r = (Color.red(from) + (Color.red(to) - Color.red(from)) * t).toInt()
+            val g = (Color.green(from) + (Color.green(to) - Color.green(from)) * t).toInt()
+            val b = (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * t).toInt()
+            return Color.argb(a, r, g, b)
+        }
+    }
 
     companion object {
         internal const val ERROR_DOUBLE_TICK_MS = 90L
+        internal const val HOLD_THRESHOLD_MS = 275L
         private const val FEATURE_FRESH_MS = 500L
+
+        private const val DISC_DP = 72f
+        private const val BEZEL_DP = 2f
+        private const val STATUS_DOT_DP = 4.4f
+        private const val STOP_ZONE_DP = 64f
+        private const val SEGMENTS = 8
+        private const val SEGMENT_SWEEP = 30f
+        private const val CHECK_FROM = 0.86f
+        private const val SHAKE_DP = 2.5f
+
+        private const val SPATIAL_ZETA = 0.6f
+        private const val EFFECTS_ZETA = 1f
+        private const val SPATIAL_FAST_K = 800f
+        private const val EFFECTS_FAST_K = 3800f
+        private const val PI_OVER_4 = -Math.PI / 4.0
     }
 }

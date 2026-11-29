@@ -37,6 +37,7 @@ import com.martins.whisper.audio.AudioSource
 import com.martins.whisper.core.AudioEnergy
 import com.martins.whisper.core.TranscriptGate
 import com.martins.whisper.core.asr.ModelManager
+import com.martins.whisper.core.voice.VoiceFeatureExtractor
 import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.overlay.MicBubbleView
 import com.martins.whisper.overlay.OverlayController
@@ -67,6 +68,7 @@ class DictationService : Service() {
     private var pressed = false
     private var sessionActive = false
     private var speechDetected = false
+    private val voiceExtractor = VoiceFeatureExtractor()
     @Volatile
     private var currentLevel = 0f
     private var sessionStartElapsed = 0L
@@ -162,6 +164,7 @@ class DictationService : Service() {
         sessionStartElapsed = SystemClock.elapsedRealtime()
         speechDetected = false
         currentLevel = 0f
+        voiceExtractor.reset()
         engineHost.beginSession()
         engineReady = false
         resetSessionAudio()
@@ -217,6 +220,7 @@ class DictationService : Service() {
             audioSource.start(
                 onFrame = { samples, capturedAt ->
                     if (!sessionActive || id != sessionId) return@start
+                    overlay.onVoiceFeatures(voiceExtractor.process(samples, capturedAt))
                     if (!engineHost.addFrame(samples)) {
                         if (sessionActive && id == sessionId) {
                             scope.launch { fail("Audio buffer overflow; dictation aborted") }
@@ -407,7 +411,7 @@ class DictationService : Service() {
                     if (inserted) DictationState.Success(message) else DictationState.Error(message),
                     force = true,
                 )
-                scheduleReset()
+                if (inserted) scheduleReset(SUCCESS_DWELL_MS) else scheduleReset()
             } catch (t: Throwable) {
                 fail(t.message ?: "Transcription failed")
             }
@@ -507,10 +511,10 @@ class DictationService : Service() {
         scheduleReset()
     }
 
-    private fun scheduleReset() {
+    private fun scheduleReset(durationMs: Long = ERROR_DWELL_MS) {
         stateResetJob?.cancel()
         stateResetJob = scope.launch {
-            delay(STATE_RESET_MS)
+            delay(durationMs)
             if (!pressed && !sessionActive) publishState(DictationState.Idle)
         }
     }
@@ -712,7 +716,8 @@ class DictationService : Service() {
         private const val MIN_AUDIO_MS = 150L
         /** Single-shot dictation: one tap-to-tap buffer and one transcribe call. */
         private const val MAX_HOLD_MS = 30_000L
-        private const val STATE_RESET_MS = 1_800L
+        private const val SUCCESS_DWELL_MS = 600L
+        private const val ERROR_DWELL_MS = 1_600L
         private const val SPEECH_RMS_THRESHOLD = 0.015f
 
         @Volatile

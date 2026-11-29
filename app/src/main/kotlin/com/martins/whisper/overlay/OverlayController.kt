@@ -6,8 +6,10 @@ import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import com.martins.whisper.core.voice.VoiceFeatures
 import com.martins.whisper.data.SettingsStore
 import com.martins.whisper.dictation.DictationState
+import com.martins.whisper.ui.orb.AnimationPolicy
 
 class OverlayController(context: Context) {
 
@@ -16,6 +18,7 @@ class OverlayController(context: Context) {
         appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val settings = SettingsStore(appContext)
 
+    @Volatile
     private var view: MicBubbleView? = null
     private var params: WindowManager.LayoutParams? = null
     private var dragStartX = 0
@@ -91,10 +94,51 @@ class OverlayController(context: Context) {
 
     fun update(state: DictationState) {
         val bubbleView = view ?: return
-        // The bubble never resizes or moves on a state change: growing it to a 240 dp pill made it
-        // jump sideways on the first tap (and the second tap then missed it, DEVICE-REPORT #2).
-        // State is shown inside the fixed 72 dp circle (colour, icon, content description).
+        val layoutParams = params ?: return
+        resizeFor(state, bubbleView, layoutParams)
         bubbleView.state = state
+    }
+
+    /**
+     * Recording widens the same window to 180x72, anchored at the edge nearest the screen so the
+     * disc under the finger (the stop target) never moves. Reduced motion and narrow screens keep
+     * the 72 dp compact ring; loading, processing, success and error are always 72.
+     */
+    private fun resizeFor(state: DictationState, bubbleView: MicBubbleView, layoutParams: WindowManager.LayoutParams) {
+        val (screenWidth, screenHeight) = screenSize()
+        val margin = dp(12f)
+        val disc = dp(DISC_DP)
+        val pill = dp(PILL_DP)
+        val expanded = state is DictationState.Recording &&
+            AnimationPolicy.enabled() &&
+            screenWidth >= pill + margin * 2
+        val targetWidth = if (expanded) pill else disc
+        if (layoutParams.width == targetWidth && layoutParams.height == disc) return
+        val oldWidth = layoutParams.width
+        val rightAnchored = layoutParams.x + oldWidth / 2 >= screenWidth / 2
+        val proposedX = if (rightAnchored) layoutParams.x + oldWidth - targetWidth else layoutParams.x
+        val (x, y) = OverlayGeometry.clamp(
+            proposedX,
+            layoutParams.y,
+            targetWidth,
+            disc,
+            screenWidth,
+            screenHeight,
+            margin,
+        )
+        layoutParams.width = targetWidth
+        layoutParams.height = disc
+        layoutParams.x = x
+        layoutParams.y = y
+        runCatching { windowManager.updateViewLayout(bubbleView, layoutParams) }
+    }
+
+    /**
+     * Measured voice features from the capture thread. Safe to call from any thread: the bubble
+     * posts its own state changes onto the main looper.
+     */
+    fun onVoiceFeatures(features: VoiceFeatures) {
+        view?.onVoiceFeatures(features)
     }
 
     fun beginDrag() {
@@ -185,4 +229,9 @@ class OverlayController(context: Context) {
 
     private fun dp(value: Float): Int =
         (value * appContext.resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val DISC_DP = 72f
+        const val PILL_DP = 180f
+    }
 }
