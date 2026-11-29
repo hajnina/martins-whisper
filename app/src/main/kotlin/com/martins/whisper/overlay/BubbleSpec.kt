@@ -55,6 +55,10 @@ object BubbleSpecs {
             BubbleShape.Scallop, ColorRole.Tertiary, ColorRole.OnTertiary,
             BubbleGlyph.Check, state.message,
         )
+        is DictationState.Copied -> BubbleSpec(
+            BubbleShape.Scallop, ColorRole.TertiaryContainer, ColorRole.OnTertiaryContainer,
+            BubbleGlyph.Mic, state.message,
+        )
         is DictationState.NothingHeard -> BubbleSpec(
             BubbleShape.Oval, ColorRole.SecondaryContainer, ColorRole.OnSecondaryContainer,
             BubbleGlyph.Mic, state.message,

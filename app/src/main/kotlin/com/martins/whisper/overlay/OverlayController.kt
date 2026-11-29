@@ -161,9 +161,9 @@ class OverlayController(
             next is DictationState.Recording -> haptics.play(HapticEvent.RECORD_START)
             previous is DictationState.Recording && (next is DictationState.Processing || next is DictationState.Idle) ->
                 haptics.play(HapticEvent.RECORD_STOP)
-            // A clipboard fallback is not a confirmed insertion: no success buzz (TODO: distinct state from the service).
-            next is DictationState.Success ->
-                haptics.play(if (next.message.contains("clipboard", ignoreCase = true)) HapticEvent.NOTHING_HEARD else HapticEvent.SUCCESS)
+            next is DictationState.Success -> haptics.play(HapticEvent.SUCCESS)
+            // Not a confirmed insertion: the user still has to paste, so no success buzz.
+            next is DictationState.Copied -> haptics.play(HapticEvent.NOTHING_HEARD)
             next is DictationState.NothingHeard -> haptics.play(HapticEvent.NOTHING_HEARD)
             next is DictationState.Error -> haptics.play(HapticEvent.ERROR)
         }
@@ -196,6 +196,12 @@ class OverlayController(
 
     /** Explicit service stop: the next start shows the bubble again. */
     fun clearDismissed() = policy.clear()
+
+    /** App "show bubble": forget the dismissal and bring a hidden bubble back now. */
+    fun showAgain() {
+        policy.clear()
+        if (isShowing && ui.hidden) restore()
+    }
 
     // Touch -----------------------------------------------------------------------------------------
 

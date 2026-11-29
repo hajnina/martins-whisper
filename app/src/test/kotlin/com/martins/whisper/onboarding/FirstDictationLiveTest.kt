@@ -168,7 +168,7 @@ class FirstDictationLiveTest {
                 "dictated text must not leave the app as a broadcast",
                 shadowOf(app).broadcastIntents.none { it.getStringExtra("transcript") != null },
             )
-            await("service success") { DictationStateHolder.state.value is DictationState.Success }
+            await("service clipboard fallback") { DictationStateHolder.state.value is DictationState.Copied }
 
             rule.waitForIdle()
             rule.onNodeWithText("hello whisper").assertIsDisplayed()

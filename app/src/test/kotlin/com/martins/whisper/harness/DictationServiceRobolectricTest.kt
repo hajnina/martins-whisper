@@ -19,6 +19,7 @@ import com.martins.whisper.accessibility.InsertResult
 import com.martins.whisper.accessibility.TextInserter
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -30,6 +31,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowVibrator
+import kotlinx.coroutines.launch
 import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 
@@ -114,6 +117,77 @@ class DictationServiceRobolectricTest {
 
         controller.destroy()
         assertEquals(DictationState.Idle, DictationStateHolder.state.value)
+    }
+
+    @Test
+    fun `clipboard fallback publishes Copied and never Success`() {
+        DictationService.inserterFactory = {
+            object : TextInserter {
+                override fun insert(text: String): InsertResult {
+                    inserted = text
+                    return InsertResult.Copied(text)
+                }
+            }
+        }
+        val controller = Robolectric.buildService(DictationService::class.java).create()
+        val service = controller.get()
+        val seen = mutableListOf<DictationState>()
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            DictationStateHolder.state.collect { seen += it }
+        }
+
+        invoke(service, "onPress")
+        await("recording starts") { DictationStateHolder.state.value is DictationState.Recording }
+        invoke(service, "onRelease")
+        await("copied state") { seen.any { it is DictationState.Copied } }
+
+        assertTrue(seen.none { it is DictationState.Success })
+        val copied = seen.filterIsInstance<DictationState.Copied>().first()
+        assertEquals(DictationService.COPIED_MESSAGE, copied.message)
+        assertFalse(copied.isBusy)
+        job.cancel()
+        controller.destroy()
+    }
+
+    @Test
+    fun `haptics follow the settings toggle live without a restart`() {
+        val settings = SettingsStore(app)
+        settings.hapticsEnabled = true
+        val vibrator = app.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+        fun vibrated() = shadowOf(vibrator).let {
+            it.isVibrating || it.primitiveEffects?.isNotEmpty() == true || it.milliseconds > 0 || it.pattern != null
+        }
+        val controller = Robolectric.buildService(DictationService::class.java, Intent(app, DictationService::class.java))
+            .create().startCommand(0, 0)
+        shadowOf(Looper.getMainLooper()).idle()
+        ShadowVibrator.reset()
+
+        DictationStateHolder.publish(DictationState.Recording(0, 0f, false))
+        await("record start buzz while enabled") { vibrated() }
+
+        settings.hapticsEnabled = false
+        ShadowVibrator.reset()
+        DictationStateHolder.publish(DictationState.Processing())
+        await("processing state reaches the overlay") { true }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("no buzz while disabled", vibrated())
+
+        settings.hapticsEnabled = true
+        DictationStateHolder.publish(DictationState.Success("Inserted"))
+        await("success buzz after re-enabling") { vibrated() }
+        controller.destroy()
+    }
+
+    @Test
+    fun `show bubble action clears the dismissed flag`() {
+        val prefs = app.getSharedPreferences(SettingsStore.PREFS_NAME, 0)
+        prefs.edit().putBoolean("overlay_hidden", true).putBoolean("armed_by_screen_off", true).commit()
+        val intent = Intent(app, DictationService::class.java).setAction(DictationService.ACTION_SHOW_BUBBLE)
+        val controller = Robolectric.buildService(DictationService::class.java, intent).create().startCommand(0, 0)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(prefs.getBoolean("overlay_hidden", true))
+        assertFalse(prefs.getBoolean("armed_by_screen_off", true))
+        controller.destroy()
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.martins.whisper.ui.home
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.martins.whisper.data.SettingsStore
 
 /**
@@ -16,6 +17,20 @@ object BubbleHiddenFlag {
         context.applicationContext.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
 
     fun read(context: Context): Boolean = prefs(context).getBoolean(KEY, false)
+
+    /**
+     * Calls [onChange] on the main thread whenever the flag is written. The returned handle
+     * unregisters; the caller must keep it (and it keeps the listener alive, as SharedPreferences
+     * only holds listeners weakly).
+     */
+    fun observe(context: Context, onChange: () -> Unit): AutoCloseable {
+        val prefs = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY) onChange()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return AutoCloseable { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     fun clear(context: Context) {
         prefs(context).edit().putBoolean(KEY, false).apply()

@@ -295,6 +295,28 @@ class OverlayControllerRobolectricTest {
         assertFalse(shadowOf(sm).hasListener(l))
     }
 
+    @Test fun `clipboard fallback plays the nothing heard haptic not success`() {
+        val c = controller()
+        c.show(listener)
+        c.update(DictationState.Processing())
+        c.update(DictationState.Copied())
+        assertEquals(listOf(HapticEvent.NOTHING_HEARD), haptics.events)
+        assertEquals("Copied \u2014 paste it", BubbleSpecs.of(DictationState.Copied()).contentDescription)
+    }
+
+    @Test fun `showAgain brings a dismissed bubble back immediately and clears the flags`() {
+        store.dismissed = true
+        store.armed = true
+        val c = controller()
+        c.show(listener)
+        assertTrue(c.bubbleUi().hidden)
+        c.showAgain()
+        assertFalse(c.bubbleUi().hidden)
+        assertFalse(store.dismissed)
+        assertFalse(store.armed)
+        assertEquals(listOf(HapticEvent.RESTORED), haptics.events)
+    }
+
     @Test fun `result haptics follow the state sequence`() {
         val c = controller()
         c.show(listener)

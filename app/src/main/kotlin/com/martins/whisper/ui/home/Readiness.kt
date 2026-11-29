@@ -105,16 +105,13 @@ sealed interface Outcome {
 
 object OutcomeRules {
 
-    /** The service publishes this exact message when text went to the clipboard instead of the field. */
-    const val CLIPBOARD_MESSAGE = "Transcript copied to clipboard"
-
     fun from(state: DictationState): Outcome = when (state) {
         DictationState.Idle -> Outcome.Idle
         is DictationState.Loading -> Outcome.Busy(state.label)
         is DictationState.Recording -> Outcome.Busy("")
         is DictationState.Processing -> Outcome.Busy(state.label)
-        is DictationState.Success ->
-            if (state.message.contains("clipboard", ignoreCase = true)) Outcome.Copied else Outcome.Inserted
+        is DictationState.Success -> Outcome.Inserted
+        is DictationState.Copied -> Outcome.Copied
         is DictationState.NothingHeard -> Outcome.NothingHeard(state.message)
         is DictationState.Error -> Outcome.Failed(state.message, fixFor(state.message))
     }

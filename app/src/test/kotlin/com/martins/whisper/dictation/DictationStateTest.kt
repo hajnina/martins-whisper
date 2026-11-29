@@ -27,6 +27,7 @@ class DictationStateTest {
     fun `transient result states are not busy`() {
         assertFalse(DictationState.Success("ok").isBusy)
         assertFalse(DictationState.NothingHeard().isBusy)
+        assertFalse(DictationState.Copied().isBusy)
         assertFalse(DictationState.Error("bad").isBusy)
         assertTrue(DictationState.Loading().isBusy)
         assertTrue(DictationState.Processing().isBusy)
