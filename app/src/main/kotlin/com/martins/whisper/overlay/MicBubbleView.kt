@@ -267,6 +267,7 @@ class MicBubbleView(context: Context) : View(context) {
                 drawSegmentArc(canvas, cx, cy, radius, litOffset = 0f)
             }
             is DictationState.Success -> drawCheck(canvas, cx, cy, checkScale.position)
+            is DictationState.NothingHeard -> drawMic(canvas, cx, cy, WhisperOverlayPalette.InstrumentMuted)
             is DictationState.Error -> drawErrorMark(canvas, cx, cy)
         }
         canvas.restore()

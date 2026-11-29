@@ -20,8 +20,8 @@ import com.martins.whisper.dictation.DictationStateHolder
 import com.martins.whisper.service.DictationService
 import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.service.EngineFactory
-import com.martins.whisper.service.InsertResult
-import com.martins.whisper.service.TextInserter
+import com.martins.whisper.accessibility.InsertResult
+import com.martins.whisper.accessibility.TextInserter
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
