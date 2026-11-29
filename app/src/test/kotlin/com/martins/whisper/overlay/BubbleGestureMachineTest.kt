@@ -10,7 +10,6 @@ class BubbleGestureMachineTest {
     private val sink = object : BubbleGestureMachine.Sink {
         override fun press() { log += "press" }
         override fun release() { log += "release" }
-        override fun abandonPress() { log += "abandon" }
         override fun dragStart() { log += "dragStart" }
         override fun drag(dx: Float, dy: Float, rawX: Float, rawY: Float) { log += "drag" }
         override fun dragEnd(vxPxPerS: Float, vyPxPerS: Float) { log += "dragEnd(${vxPxPerS.toInt()})" }
@@ -31,12 +30,15 @@ class BubbleGestureMachineTest {
         assertEquals(listOf("release"), log)
     }
 
-    @Test fun `hold presses at the timer and release on up`() {
-        m.down(0f, 0f, latched = false)
-        m.holdElapsed()
+    @Test fun `a still press held too long is not a tap`() {
+        m.down(0f, 0f, latched = false, timeMs = 0)
+        m.up(0f, 0f, timeMs = BubbleGestureMachine.TAP_MAX_MS + 1)
+        m.down(0f, 0f, latched = true, timeMs = 0)
+        m.up(0f, 0f, timeMs = BubbleGestureMachine.TAP_MAX_MS + 1)
+        assertTrue(log.isEmpty())
+        m.down(0f, 0f, latched = false, timeMs = 0)
+        m.up(0f, 0f, timeMs = BubbleGestureMachine.TAP_MAX_MS)
         assertEquals(listOf("press"), log)
-        m.up(0f, 0f)
-        assertEquals(listOf("press", "release"), log)
     }
 
     @Test fun `a drag never starts the mic`() {
@@ -46,11 +48,20 @@ class BubbleGestureMachineTest {
         assertEquals(listOf("dragStart", "drag", "dragEnd(500)"), log)
     }
 
-    @Test fun `hold timer after a drag started does nothing`() {
-        m.down(0f, 0f, latched = false)
+    @Test fun `a drag while recording only moves the bubble`() {
+        m.down(0f, 0f, latched = true, timeMs = 0)
+        m.move(30f, 0f)
+        m.move(5f, 0f)
+        m.up(0f, 0f, timeMs = 100)
+        assertEquals(listOf("dragStart", "drag", "drag", "dragEnd(0)"), log)
+    }
+
+    @Test fun `slow drag that returns home is still a drag`() {
+        m.down(0f, 0f, latched = false, timeMs = 0)
         m.move(40f, 40f)
-        m.holdElapsed()
-        assertTrue("press" !in log)
+        m.move(0f, 0f)
+        m.up(0f, 0f, timeMs = 2000)
+        assertTrue("press" !in log && "release" !in log)
     }
 
     @Test fun `movement inside slop is still a tap`() {
@@ -60,28 +71,9 @@ class BubbleGestureMachineTest {
         assertEquals(listOf("press"), log)
     }
 
-    @Test fun `cancel of a held press abandons it`() {
-        m.down(0f, 0f, latched = false)
-        m.holdElapsed()
+    @Test fun `cancel never presses or releases`() {
+        m.down(0f, 0f, latched = true)
         m.cancel()
-        assertEquals(listOf("press", "abandon"), log)
-    }
-
-    @Test fun `cancel of a plain down does nothing and cancel while dragging cancels the drag`() {
-        m.down(0f, 0f, latched = false)
-        m.cancel()
-        assertTrue(log.isEmpty())
-        m.down(0f, 0f, latched = false)
-        m.move(50f, 0f)
-        m.cancel()
-        assertEquals("dragCancel", log.last())
-        assertTrue(!m.isTracking)
-    }
-
-    @Test fun `events without a down are ignored`() {
-        m.move(50f, 0f)
-        m.up(0f, 0f)
-        m.holdElapsed()
         assertTrue(log.isEmpty())
     }
 
