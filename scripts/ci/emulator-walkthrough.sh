@@ -291,7 +291,15 @@ dictate_once() {
     s0="$(bubble_state_count 'tap-stop')"
     bubble_tap
     wait_state_beyond 'tap-stop' "$s0" 20 "$step-stop"
-    wait_for text "$probe" contains "$timeout_infer" "$step-transcript"
+    if [[ "$probe" == log:* ]]; then
+        # The result card/status flips back to Idle after a short dwell and a 3 s poll can
+        # miss it, so the insertion outcome is asserted from the service's own state log.
+        local pat="${probe#log:}" base
+        base="$(bubble_state_count "$pat")"
+        wait_state_beyond "$pat" "$base" "$timeout_infer" "$step-transcript"
+    else
+        wait_for text "$probe" contains "$timeout_infer" "$step-transcript"
+    fi
 }
 
 echo "== walkthrough start: $(date -u +%H:%M:%SZ) =="
@@ -392,10 +400,10 @@ wait_bubble 45 try-it-bubble
 shot 05-try-it "Onboarding: try it (4/5)" "practice field shown, bubble window present (dumpsys)"
 tap_by id onb_practice exact
 sleep 1
-dictate_once 05 8 "Inserted." 480
+dictate_once 05 8 "log:insert result=Inserted inserted=true" 480
 wait_for text "fellow" contains 30 try-it-field
 shot 05c-transcript-result "Onboarding: try it" \
-    "status 'Inserted.' (not 'Copied') and transcript containing 'fellow' in the practice field"
+    "service log 'insert result=Inserted' (not Copied) and transcript containing 'fellow' in the practice field"
 wait_enabled id onb_next exact 15 try-continue
 tap_by id onb_next exact
 
@@ -441,7 +449,7 @@ wait_for text "Ready to dictate" contains 30 home-2
 # Home has no focused text field, so the session lands in the clipboard
 # fallback; the card shows 'Copied, not inserted'. A fresh dictation is the only
 # way that text can appear (the first session ended as Inserted).
-dictate_once 13 8 "Copied, not inserted" 480
+dictate_once 13 8 "log:insert result=Copied" 480
 shot 13b-home-transcript "Home: last dictation" "second dictation completed; card shows clipboard-fallback outcome"
 
 echo "== walkthrough OK: $(date -u +%H:%M:%SZ) =="
