@@ -28,6 +28,6 @@ export GRADLE_USER_HOME=/work/.gradle-home
 - Keep dependencies minimal; justify any new dependency in your final message.
 
 ## Domain
-- App id `com.martins.whisper`; onboarding is a Compose flow in `app/src/main/java/com/martins/whisper/onboarding/`; legacy settings UI stays behind a gear.
+- App id `com.martins.whisper`; onboarding is a Compose flow in `app/src/main/kotlin/com/martins/whisper/onboarding/`; legacy settings UI stays behind a gear.
 - Terminology and standing decisions: `DECISIONS.md`, `SPEC.md`. `KANBAN.md` is historical; ignore it.
 - Never touch the adb serial `R3CW40M8PLZ` (infra phone).
