@@ -96,6 +96,7 @@ class OverlayController(
     internal fun positionForTest(): Pair<Int, Int>? = params?.let { it.x to it.y }
     internal fun sizeForTest(): Pair<Int, Int>? = params?.let { it.width to it.height }
     internal fun motionSensorsRegistered(): Boolean = sensors.registered
+    internal fun sensorListenerForTest(): android.hardware.SensorEventListener = sensors
     internal fun fluidRing(): FluidRing = ring
     internal fun bubbleUi(): BubbleUi = ui
 
