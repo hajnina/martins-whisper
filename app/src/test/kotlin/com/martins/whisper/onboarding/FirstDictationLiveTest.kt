@@ -27,7 +27,6 @@ import com.martins.whisper.core.asr.FakeSpeechEngine
 import com.martins.whisper.core.asr.ModelCatalog
 import com.martins.whisper.core.asr.ModelRepository
 import com.martins.whisper.data.SettingsStore
-import com.martins.whisper.overlay.MicBubbleView
 import com.martins.whisper.overlay.OverlayController
 import com.martins.whisper.service.DictationService
 import com.martins.whisper.service.DictationTelemetry
@@ -320,7 +319,7 @@ class FirstDictationLiveTest {
         )
     }
 
-    private fun bubbleOf(service: DictationService): MicBubbleView? {
+    private fun bubbleOf(service: DictationService): android.view.View? {
         val field = DictationService::class.java.getDeclaredField("overlay")
         field.isAccessible = true
         return (field.get(service) as OverlayController).bubbleForTest()

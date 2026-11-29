@@ -15,7 +15,6 @@ import com.martins.whisper.core.SpeechEngine
 import com.martins.whisper.core.Transcript
 import com.martins.whisper.core.asr.FakeSpeechEngine
 import com.martins.whisper.data.SettingsStore
-import com.martins.whisper.overlay.MicBubbleView
 import com.martins.whisper.service.DictationService
 import com.martins.whisper.dictation.DictationState
 import com.martins.whisper.service.EngineFactory
@@ -44,7 +43,7 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
  * on the bubble -> AudioRecord session lives ~12 ms, model loads, then NOTHING (no capture, no
  * transcription, no insert).
  *
- * The real [DictationService] and the real [MicBubbleView] touch handling run here. Only the
+ * The real [DictationService] and the real [android.view.View] touch handling run here. Only the
  * microphone (a 16 kHz source that emits the silent dead-source probe and then speech) and the
  * model loader (blocked until the test releases it, like the ~0.1-1 s real load) are faked.
  *
@@ -139,15 +138,15 @@ class TapToDictateReproTest {
         }
     }
 
-    private fun bubbleView(): MicBubbleView {
+    private fun bubbleView(): android.view.View {
         val windowManager = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val views = (shadowOf(windowManager) as ShadowWindowManagerImpl).views
-            .filterIsInstance<MicBubbleView>()
+            .filterIsInstance<com.martins.whisper.overlay.OverlayTouchRoot>()
         assertTrue("overlay bubble must be attached for the tap test", views.isNotEmpty())
         return views.single()
     }
 
-    private fun dispatch(view: MicBubbleView, action: Int, at: Long) {
+    private fun dispatch(view: android.view.View, action: Int, at: Long) {
         val event = MotionEvent.obtain(at, at, action, view.width / 2f, view.height / 2f, 0)
         event.setLocation(view.width / 2f, view.height / 2f)
         view.dispatchTouchEvent(event)
