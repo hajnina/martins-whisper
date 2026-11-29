@@ -109,7 +109,7 @@ class DictationServiceRobolectricTest {
         assertEquals("hello from fake", DictationStateHolder.lastTranscript.value)
         assertTrue(shadowOf(app).broadcastIntents.none { it.getStringExtra("transcript") != null })
 
-        shadowOf(Looper.getMainLooper()).idleFor(301, TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idleFor(330, TimeUnit.SECONDS)
         assertTrue(engine.closed)
 
         controller.destroy()

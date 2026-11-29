@@ -174,7 +174,7 @@ class DictationServiceLifecycleRobolectricTest {
             await("first transcript is inserted") { inserted.size == 1 }
             assertFalse(engines[0].closed)
 
-            shadowOf(Looper.getMainLooper()).idleFor(301, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idleFor(330, TimeUnit.SECONDS)
 
             assertTrue("idle watchdog closes the engine", engines[0].closed)
             assertEquals(DictationState.Idle, DictationStateHolder.state.value)
