@@ -185,7 +185,22 @@ private fun AllowStep(state: MainUiState, actions: OnboardingActions) {
                         modifier = Modifier.size(Sizes.icon),
                         tint = if (check.ok) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                     )
-                    Text(check.item.label(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(check.item.label(), style = MaterialTheme.typography.bodyLarge)
+                        val why = when (check.item) {
+                            ReadinessItem.MICROPHONE -> R.string.onb_perm_mic_why
+                            ReadinessItem.OVERLAY -> R.string.onb_perm_overlay_why
+                            ReadinessItem.ACCESSIBILITY -> R.string.onb_perm_accessibility_why
+                            else -> null
+                        }
+                        if (why != null) {
+                            Text(
+                                stringResource(why),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     val fix = check.fix
                     if (fix != null) TonalButton(fix.action(), modifier = Modifier.testTag("onb_fix_" + fix.name.lowercase())) { actions.onFix(fix) }
                 }

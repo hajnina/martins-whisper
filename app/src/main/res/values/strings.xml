@@ -23,6 +23,11 @@
     <string name="permission_boot">Start overlay on boot</string>
     <string name="status_granted">Granted</string>
     <string name="status_denied">Not granted</string>
+    <string name="status_installed">Installed</string>
+    <string name="status_not_installed">Not installed</string>
+    <string name="onb_perm_mic_why">So it can hear you</string>
+    <string name="onb_perm_overlay_why">So the bubble can float over other apps</string>
+    <string name="onb_perm_accessibility_why">So it can type the text into the focused field</string>
     <string name="section_overlay">Overlay</string>
     <string name="model_label">Model</string>
     <string name="language_label">Language</string>

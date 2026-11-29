@@ -83,6 +83,8 @@ class SettingsActions(
 
 private enum class Section { STATUS, LANGUAGE, MODEL, BEHAVIOUR, HAPTICS, OVERLAY, ADVANCED }
 
+private const val MESSAGE_VISIBLE_MS = 4_000L
+
 private val IDLE_OPTIONS = listOf(60, 300, 600, 900)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -95,6 +97,16 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    // A "Model ready"/"Model deleted" note left over from onboarding or an earlier visit is stale
+    // the moment Settings opens; clear it once on entry.
+    LaunchedEffect(Unit) { if (models.message != null) actions.onDismissModelMessage() }
+    // Success notes fade on their own; errors stay until dismissed.
+    LaunchedEffect(models.message) {
+        if (models.message != null) {
+            kotlinx.coroutines.delay(MESSAGE_VISIBLE_MS)
+            actions.onDismissModelMessage()
+        }
+    }
     LaunchedEffect(scrollToModel) {
         if (scrollToModel) listState.animateScrollToItem(Section.MODEL.ordinal + 1)
     }
@@ -144,7 +156,14 @@ private fun StatusSection(state: MainUiState, actions: SettingsActions) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(check.item.label(), style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                stringResource(if (check.ok) R.string.status_granted else R.string.status_denied),
+                                stringResource(
+                                    when {
+                                        check.item == ReadinessItem.MODEL && check.ok -> R.string.status_installed
+                                        check.item == ReadinessItem.MODEL -> R.string.status_not_installed
+                                        check.ok -> R.string.status_granted
+                                        else -> R.string.status_denied
+                                    },
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (check.ok) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                             )
@@ -240,7 +259,7 @@ private fun ModelSection(models: ModelBrowserState, actions: SettingsActions) {
                     pendingImport = CUSTOM_IMPORT
                     picker.launch(arrayOf("*/*"))
                 }
-                if (models.error != null || models.message != null) {
+                if (models.error != null) {
                     QuietButton(stringResource(R.string.action_dismiss), onClick = actions.onDismissModelMessage)
                 }
             }
@@ -279,7 +298,10 @@ private fun ModelRowItem(
                 )
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        FlowRow(
+            modifier = Modifier.padding(start = Spacing.huge + Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
             if (!row.installed && row.spec.url != null) {
                 QuietButton(stringResource(R.string.model_download), enabled = !busy, onClick = onDownload)
             }

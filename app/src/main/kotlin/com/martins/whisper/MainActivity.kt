@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         val settings = SettingsStore(this)
         setContent {
             val haptics = remember { VibratorHaptics.from(this) { settings.hapticsEnabled } }
-            MartinsWhisperTheme(dynamicColor = true) {
+            MartinsWhisperTheme() {
                 CompositionLocalProvider(LocalHaptics provides haptics) {
                     AppRoot(
                         vm = viewModel,
