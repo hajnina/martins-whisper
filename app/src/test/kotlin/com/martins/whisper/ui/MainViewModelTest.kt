@@ -30,6 +30,7 @@ class MainViewModelTest {
     private var hidden = false
     private var starts = 0
     private var stops = 0
+    private var shows = 0
 
     @Before
     fun setUp() {
@@ -55,6 +56,7 @@ class MainViewModelTest {
         readBubbleHidden = { hidden },
         startService = { starts++ },
         stopService = { stops++ },
+        showBubble = { shows++ },
         io = Dispatchers.Unconfined,
     )
 
@@ -143,5 +145,47 @@ class MainViewModelTest {
         val vm = viewModel()
         assertTrue(vm.setBubbleEnabled(false))
         assertEquals(1, stops)
+    }
+
+    @Test
+    fun `restoring a hidden bubble notifies the running overlay instead of only clearing the flag`() {
+        seedModel()
+        hidden = true
+        val prefs = app.getSharedPreferences(SettingsStore.PREFS_NAME, 0)
+        prefs.edit().putBoolean("overlay_hidden", true).commit()
+        val vm = viewModel()
+        assertTrue(vm.setBubbleEnabled(true))
+        assertEquals(1, shows)
+        assertEquals(0, starts)
+        assertFalse(prefs.getBoolean("overlay_hidden", true))
+    }
+
+    @Test
+    fun `a visible bubble just starts the service`() {
+        seedModel()
+        val vm = viewModel()
+        assertTrue(vm.setBubbleEnabled(true))
+        assertEquals(1, starts)
+        assertEquals(0, shows)
+    }
+
+    @Test
+    fun `home readiness follows the overlay hidden preference live`() {
+        seedModel()
+        val prefs = app.getSharedPreferences(SettingsStore.PREFS_NAME, 0)
+        SettingsStore(app).overlayEnabled = true
+        val vm = MainViewModel(
+            app = app,
+            readPermissions = { permissions },
+            startService = {},
+            stopService = {},
+            showBubble = {},
+            io = Dispatchers.Unconfined,
+        )
+        assertTrue(vm.state.value.readiness.isReady)
+        prefs.edit().putBoolean("overlay_hidden", true).commit()
+        assertEquals(Headline.BUBBLE_HIDDEN, vm.state.value.readiness.headline)
+        prefs.edit().putBoolean("overlay_hidden", false).commit()
+        assertTrue(vm.state.value.readiness.isReady)
     }
 }

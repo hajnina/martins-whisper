@@ -100,8 +100,10 @@ class ReadinessTest {
 
     @Test
     fun `a clipboard fallback is not reported as success`() {
-        assertEquals(Outcome.Copied, OutcomeRules.from(DictationState.Success(OutcomeRules.CLIPBOARD_MESSAGE)))
+        assertEquals(Outcome.Copied, OutcomeRules.from(DictationState.Copied()))
         assertEquals(Outcome.Inserted, OutcomeRules.from(DictationState.Success("Inserted")))
+        // Wording no longer decides: a Success that mentions the clipboard is still a Success.
+        assertEquals(Outcome.Inserted, OutcomeRules.from(DictationState.Success("clipboard")))
     }
 
     @Test

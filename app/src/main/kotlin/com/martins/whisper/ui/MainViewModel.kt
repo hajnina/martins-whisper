@@ -69,6 +69,7 @@ class MainViewModel(
     private val readBubbleHidden: () -> Boolean = { BubbleHiddenFlag.read(app) },
     private val startService: () -> Unit = { DictationService.start(app) },
     private val stopService: () -> Unit = { DictationService.stop(app) },
+    private val showBubble: () -> Unit = { DictationService.showBubble(app) },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : AndroidViewModel(app) {
 
@@ -85,6 +86,13 @@ class MainViewModel(
     val state: StateFlow<MainUiState> = _state.asStateFlow()
 
     private var lastProgressAt = 0L
+
+    /** The overlay writes overlay_hidden when the bubble is dismissed or restored; keep Home honest. */
+    private val hiddenObserver = BubbleHiddenFlag.observe(app) { refresh() }
+
+    override fun onCleared() {
+        hiddenObserver.close()
+    }
 
     /** Re-reads permissions, settings and installed models. Cheap; call on resume and after fixes. */
     fun refresh() {
@@ -144,8 +152,10 @@ class MainViewModel(
             return false
         }
         settings.overlayEnabled = true
+        val wasHidden = readBubbleHidden()
         BubbleHiddenFlag.clear(app)
-        startService()
+        // A running controller must hear about it, or the bubble stays a sliver until the next unlock.
+        if (wasHidden) showBubble() else startService()
         refresh()
         return true
     }

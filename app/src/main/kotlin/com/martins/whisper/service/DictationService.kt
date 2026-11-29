@@ -114,7 +114,7 @@ class DictationService : Service() {
         super.onCreate()
         settings = SettingsStore(this)
         audioSource = audioSourceFactory(this)
-        overlay = OverlayController(this, haptics = VibratorHaptics.from(this) { true })
+        overlay = OverlayController(this, haptics = VibratorHaptics.from(this) { settings.hapticsEnabled })
         ContextCompat.registerReceiver(
             this,
             screenReceiver,
@@ -155,6 +155,7 @@ class DictationService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_SETTINGS -> openSettings()
+            ACTION_SHOW_BUBBLE -> overlay.showAgain()
         }
         val prohibitMicType = intent?.getBooleanExtra(EXTRA_NO_MIC, false) == true
         ensureForeground(withMicrophone = !prohibitMicType && hasMicrophonePermission())
@@ -406,7 +407,7 @@ class DictationService : Service() {
                 telemetry?.tInserted = SystemClock.elapsedRealtime()
                 val (message, inserted) = when (result) {
                     InsertResult.Inserted -> "Inserted" to true
-                    is InsertResult.Copied -> "Transcript copied to clipboard" to true
+                    is InsertResult.Copied -> COPIED_MESSAGE to true
                     is InsertResult.Failed -> "Copy failed: ${result.reason}" to false
                     is InsertResult.Rejected -> "Nothing inserted: ${result.reason}" to false
                 }
@@ -421,13 +422,13 @@ class DictationService : Service() {
                     ?.contains("target changed") == true || AccessibilityInserter.lastTargetChanged == true
                 if (inserted) {
                     telemetry?.publishTelemetry(result = "inserted", error = null)
-                    publishState(DictationState.Success(message))
+                    publishState(resultState(result, message))
                 } else {
                     telemetry?.publishTelemetry(result = "insert-failed", error = message)
                     publishState(DictationState.Error(message))
                 }
                 updateNotification(
-                    if (inserted) DictationState.Success(message) else DictationState.Error(message),
+                    if (inserted) resultState(result, message) else DictationState.Error(message),
                     force = true,
                 )
                 if (inserted) scheduleReset(SUCCESS_DWELL_MS) else scheduleReset()
@@ -436,6 +437,9 @@ class DictationService : Service() {
             }
         }
     }
+
+    private fun resultState(result: InsertResult, message: String): DictationState =
+        if (result is InsertResult.Copied) DictationState.Copied(message) else DictationState.Success(message)
 
     private fun cancelSession() {
         if (!pressed && !sessionActive) return
@@ -648,6 +652,7 @@ class DictationService : Service() {
         is DictationState.Recording -> getString(R.string.notification_recording)
         is DictationState.Processing -> getString(R.string.notification_processing)
         is DictationState.Success -> current.message
+        is DictationState.Copied -> current.message
         is DictationState.NothingHeard -> current.message
         is DictationState.Error -> current.message
     }
@@ -696,6 +701,7 @@ class DictationService : Service() {
         is DictationState.Recording -> "elapsedMs=${state.elapsedMs} speech=${state.speechDetected}"
         is DictationState.Processing -> state.label
         is DictationState.Success -> state.message
+        is DictationState.Copied -> state.message
         is DictationState.NothingHeard -> state.message
         is DictationState.Error -> state.message
         DictationState.Idle -> ""
@@ -721,7 +727,9 @@ class DictationService : Service() {
     companion object {
         const val ACTION_START = "com.martins.whisper.action.START"
         const val ACTION_STOP = "com.martins.whisper.action.STOP"
+        const val ACTION_SHOW_BUBBLE = "com.martins.whisper.action.SHOW_BUBBLE"
         const val ACTION_SETTINGS = "com.martins.whisper.action.SETTINGS"
+        const val COPIED_MESSAGE = "Copied \u2014 paste it"
         const val EXTRA_NO_MIC = "no_mic_type"
 
         const val TAG = "MartinsWhisper"
@@ -766,6 +774,12 @@ class DictationService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, DictationService::class.java).setAction(ACTION_START)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Starts the service if needed and brings a dismissed bubble back immediately. */
+        fun showBubble(context: Context) {
+            val intent = Intent(context, DictationService::class.java).setAction(ACTION_SHOW_BUBBLE)
             ContextCompat.startForegroundService(context, intent)
         }
 

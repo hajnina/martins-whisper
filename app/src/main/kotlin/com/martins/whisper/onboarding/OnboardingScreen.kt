@@ -231,10 +231,11 @@ private fun TryItStep() {
         onDispose { InsertionPolicy.allowOwnPackageForOnboardingTest = false }
     }
     LaunchedEffect(dictation) {
-        if (dictation is DictationState.Success) {
+        if (dictation is DictationState.Success || dictation is DictationState.Copied) {
             DictationStateHolder.lastTranscript.value?.let { practice = it }
         }
-        if (dictation is DictationState.Success || dictation is DictationState.NothingHeard ||
+        if (dictation is DictationState.Success || dictation is DictationState.Copied ||
+            dictation is DictationState.NothingHeard ||
             dictation is DictationState.Error
         ) {
             InsertionPolicy.allowOwnPackageForOnboardingTest = false
