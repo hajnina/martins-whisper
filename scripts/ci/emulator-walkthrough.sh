@@ -440,7 +440,9 @@ shot 11b-overlay-on "Settings: bubble toggle" "bubble window back after switchin
 
 scroll_to text "Diagnostics" contains 12
 tap_by text "Show" exact
-wait_for text "Native whisper.cpp" contains 15 diagnostics
+# The expanded lines sit below the fold (run 46232422133).
+scroll_to text "Native whisper.cpp" contains 6
+LAST_STEP="diagnostics"
 shot 12-settings-diagnostics "Settings: advanced diagnostics" "Diagnostics expanded with native whisper.cpp line"
 
 echo "-- home after a real second dictation (no focused field -> clipboard fallback)"
