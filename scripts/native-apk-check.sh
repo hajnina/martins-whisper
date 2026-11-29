@@ -115,7 +115,9 @@ mapfile -t abis < <(printf '%s\n' "$entries" | sed -nE 's#^lib/([^/]+)/.*#\1#p' 
 # --- required native libraries ----------------------------------------------
 for abi in "${ABIS[@]}"; do
     for lib in "${REQUIRED_LIBS[@]}"; do
-        printf '%s\n' "$entries" | grep -qx "lib/$abi/$lib" || fail "missing lib/$abi/$lib"
+        # here-string, not a pipe: `grep -q` exits early and under pipefail the SIGPIPE'd printf
+        # turned a present lib into a false "missing" on big APK entry lists.
+        grep -qx "lib/$abi/$lib" <<<"$entries" || fail "missing lib/$abi/$lib"
     done
 done
 
@@ -258,7 +260,7 @@ apk_sha="$(sha256sum "$APK" | awk '{print $1}')"
     echo "| library (in APK, compressed) | bytes |"
     echo "|---|---:|"
     while read -r bytes _date _time name; do
-        printf '%s\n' "${ABIS[@]}" | grep -qx "$(cut -d/ -f2 <<<"$name")" || continue
+        [[ " ${ABIS[*]} " == *" $(cut -d/ -f2 <<<"$name") "* ]] || continue
         echo "| $name | $bytes |"
     done < <(unzip -l "$APK")
     echo
